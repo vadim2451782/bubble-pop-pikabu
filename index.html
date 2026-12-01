@@ -35,6 +35,7 @@
       <symbol id="i-rainbow" viewBox="0 0 24 24"><path d="M3 18a9 9 0 0 1 18 0" fill="none" stroke="#ff5b7f" stroke-width="3" stroke-linecap="round"/><path d="M5.4 18a6.6 6.6 0 0 1 13.2 0" fill="none" stroke="#ffd23f" stroke-width="3" stroke-linecap="round"/><path d="M7.8 18a4.2 4.2 0 0 1 8.4 0" fill="none" stroke="#3ddc84" stroke-width="3" stroke-linecap="round"/><path d="M10.2 18a1.8 1.8 0 0 1 3.6 0" fill="none" stroke="#4da6ff" stroke-width="3" stroke-linecap="round"/></symbol>
       <symbol id="i-rocket" viewBox="0 0 24 24"><path d="M12 2.2s4.2 3.4 4.2 8.1c0 2.7-1 4.9-2.7 6.6L12 18.7l-1.5-1.8C8.8 15.2 7.8 13 7.8 10.3 7.8 5.6 12 2.2 12 2.2z" fill="currentColor"/><circle cx="12" cy="9.2" r="1.7" fill="#0b1b45"/><path d="M9.2 15.2L6.5 18c0 1.6.6 3.1 1.7 4.2l2.8-2.4zM14.8 15.2L17.5 18c0 1.6-.6 3.1-1.7 4.2l-2.8-2.4z" fill="currentColor"/></symbol>
       <symbol id="i-trophy" viewBox="0 0 24 24"><path d="M7 4h10v5.5a5 5 0 0 1-10 0z" fill="currentColor"/><path d="M7 5H4v2.5A3.5 3.5 0 0 0 7.5 11M17 5h3v2.5A3.5 3.5 0 0 1 16.5 11" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9.5 14h5v3h-5zM7.5 20.5h9V18h-9z" fill="currentColor"/></symbol>
+<symbol id="i-gift" viewBox="0 0 24 24"><path d="M4 9.5h16V13H4z" fill="currentColor"/><path d="M5 13h14v7.5H5z" fill="currentColor"/><path d="M11 9.5V6.8A2.3 2.3 0 0 0 8.7 4.5 2.3 2.3 0 0 0 6.4 6.8v2.7M13 9.5V6.8a2.3 2.3 0 0 1 2.3-2.3 2.3 2.3 0 0 1 2.3 2.3v2.7" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 9.5v11" stroke="currentColor" stroke-width="2"/></symbol>
     <symbol id="i-world-candy" viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="6" fill="currentColor"/><path d="M12 14.5v7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><path d="M9.5 7.1a3.2 3.2 0 0 1 2.6-2" fill="none" stroke="#fff" stroke-width="1.4" stroke-linecap="round" opacity=".6"/></symbol>
     <symbol id="i-world-bubble" viewBox="0 0 24 24"><circle cx="12" cy="12.5" r="7.2" fill="none" stroke="currentColor" stroke-width="2.1"/><circle cx="9.1" cy="9.6" r="2.1" fill="#fff" opacity=".7"/><circle cx="16.3" cy="16" r="1.2" fill="currentColor"/></symbol>
     <symbol id="i-world-sweet" viewBox="0 0 24 24"><rect x="7" y="8.5" width="10" height="7" rx="3.5" fill="currentColor"/><path d="M7 9.5L3.5 7v10L7 14.5M17 9.5l3.5-2.5v10L17 14.5" fill="currentColor"/></symbol>
@@ -128,6 +129,10 @@
             <span class="js-coins">0</span>
           </div>
           <div class="meta-top__actions">
+            <button class="icon-btn icon-btn--gift" id="dailyGift" type="button" aria-label="Ежедневный подарок">
+              <svg class="icon"><use href="#i-gift"></use></svg>
+              <i class="badge badge--dot" id="dailyGiftBadge" hidden>!</i>
+            </button>
             <button class="icon-btn" data-action="shop" type="button" aria-label="Магазин">
               <svg class="icon"><use href="#i-shop"></use></svg>
             </button>
@@ -194,6 +199,7 @@
           </div>
           <button class="btn btn--gold btn--sm" data-action="claimDaily" id="btnClaimDaily" type="button">Забрать</button>
         </div>
+        <button class="btn btn--gold btn--sm quest-claim-all" id="btnClaimAll" data-action="claimAll" type="button" hidden>Забрать всё</button>
         <div class="quest-list" id="questList"></div>
         <p class="screen-note">Задания обновляются каждый день в полночь. Награда — монеты на бустеры и темы.</p>
       </section>
@@ -211,7 +217,7 @@
           <span id="levelsProgressText">0 из 1000 уровней</span>
         </div>
         <div class="level-grid" id="levelGrid"></div>
-        <p class="screen-note">100 миров по 10 уровней — больше тысячи головоломок. Проходите уровни и собирайте звёзды!</p>
+        <p class="screen-note">100 миров по 10 уровней. Цветов на поле всё больше: 4 — с 11 уровня, 5 — с 31, 6 — с 61. Собирайте звёзды!</p>
       </section>
 
       <section class="screen screen--meta" data-screen="shop">
@@ -228,6 +234,7 @@
         <section class="coins-shop" id="coinsShop" hidden>
           <h3>Монеты</h3>
           <div class="coins-row" id="coinsRow"></div>
+          <p class="coins-note" id="coinsNote" role="status" aria-live="polite" hidden></p>
           <button class="shop-remove-ads" id="btnRemoveAds" type="button" hidden></button>
         </section>
         <button class="shop-coins-ad" id="shopCoinsAd" data-action="buyCoins" type="button" hidden>
@@ -266,8 +273,29 @@
             <div><b>Музыка</b><small>Фоновая мелодия</small></div>
             <button class="switch" id="toggleMusic" type="button" role="switch" aria-checked="true"><i></i></button>
           </div>
+          <div class="setting-row">
+            <div><b>Меньше анимаций</b><small>Спокойнее эффекты на слабых устройствах</small></div>
+            <button class="switch" id="toggleMotion" type="button" role="switch" aria-checked="false"><i></i></button>
+          </div>
+          <div class="settings-block">
+            <b>Ваш прогресс</b>
+            <div class="stats-grid">
+              <div><small>Пройдено</small><b id="statLevels">0</b></div>
+              <div><small>Звёзды</small><b id="statStars">0</b></div>
+              <div><small>Серия</small><b id="statStreak">0</b></div>
+              <div><small>Монеты</small><b id="statCoins">0</b></div>
+            </div>
+          </div>
+          <div class="settings-block">
+            <b>ID игрока</b>
+            <div class="client-id-row">
+              <code id="clientId">—</code>
+              <button class="btn btn--ghost btn--sm" id="copyClientId" type="button">Скопировать</button>
+            </div>
+            <small class="settings-hint">Назовите этот ID поддержке, если покупка не начислилась.</small>
+          </div>
           <div class="settings-block settings-block--row">
-            <div><b>Версия</b><small data-version>Лопни пузыри 1.0.28 · Пикабу</small></div>
+            <div><b>Версия</b><small data-version>Лопни пузыри 1.0.43 · Пикабу</small></div>
             <span class="status-dot" id="offlineStatus"><i></i> офлайн</span>
           </div>
           <button class="btn btn--danger" data-action="reset" type="button">Сбросить прогресс</button>
@@ -301,6 +329,7 @@
             <svg class="icon star"><use href="#i-star"></use></svg>
             <svg class="icon star"><use href="#i-star"></use></svg>
           </div>
+          <p class="modal-note" id="winHint" hidden></p>
           <div class="result-grid">
             <div><small>Очки</small><b id="winScore">0</b></div>
             <div><small>Монеты</small><b id="winCoins">0</b></div>
@@ -311,6 +340,7 @@
             <button class="btn btn--ghost" data-action="retry" type="button">Заново</button>
             <button class="btn btn--ghost" data-action="levels" type="button">Уровни</button>
           </div>
+          <button class="btn btn--plain" data-action="shareWin" type="button">Поделиться результатом</button>
         </div>
       </section>
 

@@ -146,7 +146,11 @@ export class Ads {
     if (this.mode !== 'native') return false;
     try {
       if (this.native?.isRewardedReady) {
-        const state = await this.native.isRewardedReady();
+        // A broken native bridge must not leave the ad buttons disabled forever.
+        const state = await Promise.race([
+          this.native.isRewardedReady(),
+          new Promise((resolve) => setTimeout(() => resolve({ ready: false }), 3000)),
+        ]);
         return state?.ready === true;
       }
       if (this.admob) return true;

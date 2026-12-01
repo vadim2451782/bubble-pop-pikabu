@@ -2,8 +2,8 @@
  * DOM presentation: screens, HUD, level map, shop, settings and toasts.
  * Game logic stays in Game; this module only reflects it.
  */
-import { ADS_COIN_PACK, BOOSTER_ORDER, BOOSTERS, BUNDLES, DAILY_REWARDS, ECONOMY, QUESTS, SKINS, THEMES } from './config.js';
-import { LEVELS, LEVELS_PER_WORLD, WORLDS } from './levels.js';
+import { ADS_COIN_PACK, BOOSTER_ORDER, BOOSTERS, BUNDLES, COLORS, DAILY_REWARDS, ECONOMY, QUESTS, SKINS, THEMES, plural } from './config.js';
+import { LEVELS, LEVELS_PER_WORLD, WORLDS, colorsForLevel } from './levels.js';
 
 const $ = (id) => document.getElementById(id);
 const starsMarkup = () => `
@@ -58,6 +58,9 @@ export class UI {
       questDailySub: $('questDailySub'),
       questList: $('questList'),
       btnClaimDaily: $('btnClaimDaily'),
+      btnClaimAll: $('btnClaimAll'),
+      dailyGift: $('dailyGift'),
+      dailyGiftBadge: $('dailyGiftBadge'),
       btnContinueCoins: $('btnContinueCoins'),
       continueCost: $('continueCost'),
       menuStars: $('menuStars'),
@@ -67,6 +70,7 @@ export class UI {
       installHint: $('installHint'),
       installScreen: document.querySelector('[data-screen="install"]'),
       winStars: $('winStars'),
+      winHint: $('winHint'),
       winScore: $('winScore'),
       winCoins: $('winCoins'),
       winShots: $('winShots'),
@@ -79,6 +83,11 @@ export class UI {
       pauseShots: $('pauseShots'),
       toggleSound: $('toggleSound'),
       toggleMusic: $('toggleMusic'),
+      toggleMotion: $('toggleMotion'),
+      statLevels: $('statLevels'),
+      statStars: $('statStars'),
+      statStreak: $('statStreak'),
+      statCoins: $('statCoins'),
       confirmReset: $('confirmReset'),
       offlineStatus: $('offlineStatus'),
       offlineGate: $('offlineGate'),
@@ -86,6 +95,7 @@ export class UI {
       shopCoinsAd: $('shopCoinsAd'),
       coinsShop: $('coinsShop'),
       coinsRow: $('coinsRow'),
+      coinsNote: $('coinsNote'),
       btnRemoveAds: $('btnRemoveAds'),
       adBanner: $('adBanner'),
       gameBanner: $('gameBanner'),
@@ -216,6 +226,7 @@ export class UI {
     this.renderLevels();
     this.renderShop();
     this.renderQuests();
+    this.renderGift();
     this.applyTheme();
     this.applySettings();
   }
@@ -272,7 +283,44 @@ export class UI {
         </article>`;
     }).join('');
 
+    let claimable = 0;
+    const dailyIndex = this.store.dailyRewardIndex();
+    if (dailyIndex !== null) claimable += DAILY_REWARDS[dailyIndex];
+    for (const quest of QUESTS) {
+      if (this.store.questClaimed(quest.id)) continue;
+      if (this.store.questProgressOf(quest) >= quest.target) claimable += quest.reward;
+    }
+    if (this.el.btnClaimAll) {
+      this.el.btnClaimAll.hidden = claimable === 0;
+      this.el.btnClaimAll.textContent = `Забрать всё · ${claimable}`;
+    }
+    this.renderGift();
+
     this.updateQuestBadge();
+  }
+
+  /** Gift button in the menu header: golden with a dot while a bonus is waiting. */
+  renderGift() {
+    if (!this.el.dailyGift) return;
+    const available = this.store.dailyRewardIndex() !== null;
+    this.el.dailyGift.classList.toggle('is-ready', available);
+    if (this.el.dailyGiftBadge) this.el.dailyGiftBadge.hidden = !available;
+  }
+
+  /** Player progress summary on the settings screen. */
+  renderStats() {
+    if (!this.el.statLevels) return;
+    let stars = 0;
+    let done = 0;
+    for (const level of LEVELS) {
+      const record = this.store.getLevelRecord(level.id);
+      stars += record.stars;
+      if (record.stars > 0) done += 1;
+    }
+    this.el.statLevels.textContent = String(done);
+    this.el.statStars.textContent = String(stars);
+    this.el.statStreak.textContent = `${this.store.dailyStreak()} дн.`;
+    this.el.statCoins.textContent = String(this.store.coins);
   }
 
   /* --------------------------------------------------------- shop extras */
@@ -339,6 +387,7 @@ export class UI {
         ? 'Начать игру'
         : `Продолжить · уровень ${unlocked}`;
     this.el.playSub.textContent = label;
+    this.renderGift();
   }
 
   renderLevels() {
@@ -414,6 +463,9 @@ export class UI {
             <div class="level-world__title">
               <h3>${world.name}</h3>
               <small>${isPreview ? 'откроется после текущего мира' : `${worldDone} из ${end - start + 1} · ★ ${worldStars}`}</small>
+              <span class="world-palette" aria-label="Цветов на поле: ${colorsForLevel(start)}">
+                ${COLORS.map((color, i) => `<i class="${i < colorsForLevel(start) ? 'is-on' : ''}" style="--dot:${color.base}"></i>`).join('')}
+              </span>
             </div>
             ${worldUnlocked && !isPreview ? '' : '<span class="level-world__lock"><svg class="icon"><use href="#i-lock"></use></svg></span>'}
           </header>
@@ -458,6 +510,7 @@ export class UI {
       const booster = BOOSTERS[id];
       const owned = this.store.boosterCount(id);
       const affordable = this.store.coins >= booster.price;
+      const missing = Math.max(0, booster.price - this.store.coins);
       const busy = this.adsBusy ? 'disabled' : '';
       const adButton = ads
         ? `<button class="shop-ad" type="button" data-action="buyAd" data-booster="${id}"
@@ -473,6 +526,7 @@ export class UI {
           <div class="shop-item__body">
             <b>${booster.name}${owned ? `<em>${owned} шт.</em>` : ''}</b>
             <p>${booster.desc}</p>
+            ${missing > 0 ? `<p class="shop-item__short">Не хватает ${missing} ${plural(missing, 'монета', 'монеты', 'монет')}</p>` : ''}
           </div>
           <div class="shop-item__actions">
             <button class="shop-buy" type="button" data-action="buy" data-booster="${id}"
@@ -543,6 +597,20 @@ export class UI {
     const row = this.el.coinsRow;
     if (row) row.classList.toggle('is-busy', Boolean(busy));
     if (this.el.btnRemoveAds) this.el.btnRemoveAds.classList.toggle('is-busy', Boolean(busy));
+    // Dimming alone leaves buttons tappable: a second tap mid-payment used to
+    // answer "предыдущий платёж ещё обрабатывается" and feel like a failure.
+    this.el.coinsShop?.querySelectorAll('button').forEach((button) => {
+      button.disabled = Boolean(busy);
+    });
+    if (this.el.coinsShop) this.el.coinsShop.setAttribute('aria-busy', busy ? 'true' : 'false');
+  }
+
+  /** Persistent status line under the coin packs: what the payment is doing now. */
+  setShopStatus(text) {
+    const note = this.el.coinsNote;
+    if (!note) return;
+    note.textContent = text || '';
+    note.hidden = !text;
   }
 
   setBannerSlot(visible) {
@@ -658,7 +726,7 @@ export class UI {
 
   /* ------------------------------------------------------------- results */
 
-  showWin({ game, stars, coins, nextExists }) {
+  showWin({ game, stars, coins, nextExists, hint = '' }) {
     this.syncHud(game);
     this.renderMenu();
     this.renderLevels();
@@ -667,6 +735,10 @@ export class UI {
     this.el.winCoins.textContent = `+${coins}`;
     this.el.winShots.textContent = String(game.shots);
     this.el.btnNextLevel.textContent = nextExists ? 'Далее' : 'К уровням';
+    if (this.el.winHint) {
+      this.el.winHint.textContent = hint;
+      this.el.winHint.hidden = !hint;
+    }
     this.showScreen('win');
     requestAnimationFrame(() => {
       requestAnimationFrame(() => {
@@ -708,9 +780,11 @@ export class UI {
   /* ------------------------------------------------------------ settings */
 
   applySettings() {
-    const { sound, music } = this.store.settings;
+    const { sound, music, reducedMotion } = this.store.settings;
     this.el.toggleSound.setAttribute('aria-checked', String(sound));
     this.el.toggleMusic.setAttribute('aria-checked', String(music));
+    if (this.el.toggleMotion) this.el.toggleMotion.setAttribute('aria-checked', String(reducedMotion));
+    document.body.classList.toggle('reduce-motion', Boolean(reducedMotion));
     this.setIcon(this.el.hudSound, sound ? '#i-sound' : '#i-sound-off');
     this.setIcon(this.el.hudMusic, music ? '#i-music' : '#i-music-off');
     this.el.hudSound.classList.toggle('is-off', !sound);

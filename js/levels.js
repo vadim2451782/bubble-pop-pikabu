@@ -157,8 +157,18 @@ const COLOR_STYLES = {
 
 /* ------------------------------------------------------------------- specs */
 
-const SPECS = [
-  { name: 'Первый залп', rows: 4, colors: 3, shape: 'full', style: 'groups', shots: 34 },
+/**
+ * Colour count is a deliberate difficulty ramp, not an accident of ranking:
+ * 3 colours for the first world, then 4, 5 and finally the full palette.
+ */
+export function colorsForLevel(id) {
+  if (id <= 10) return 3;
+  if (id <= 30) return 4;
+  if (id <= 60) return 5;
+  return 6;
+}
+
+const SPECS = [  { name: 'Первый залп', rows: 4, colors: 3, shape: 'full', style: 'groups', shots: 34 },
   { name: 'Радужный старт', rows: 5, colors: 3, shape: 'full', style: 'checker', shots: 38 },
   { name: 'Шахматный двор', rows: 5, colors: 4, shape: 'full', style: 'checker', shots: 38 },
   { name: 'Пирамида', rows: 6, colors: 4, shape: 'pyramid', style: 'groups', shots: 36 },
@@ -339,7 +349,7 @@ const RANKED = DRAFT.map((level, index) => ({
     };
   });
 
-export const LEVELS = RANKED.map((spec, index) => buildLevel(spec, index));
+export const LEVELS = RANKED.map((spec, index) => buildLevel({ ...spec, colors: colorsForLevel(index + 1) }, index));
 
 export function getLevel(id) {
   const level = LEVELS.find((l) => l.id === id) || LEVELS[0];

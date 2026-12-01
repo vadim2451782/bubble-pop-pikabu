@@ -132,6 +132,50 @@ export class Platform {
     }
   }
 
+  /* ------------------------------------------- preloader / fullscreen */
+
+  get preloader() {
+    return this.ready ? this.sdk?.ads?.preloader || null : null;
+  }
+
+  get fullscreen() {
+    return this.ready ? this.sdk?.ads?.fullscreen || null : null;
+  }
+
+  get preloaderSupported() {
+    return Boolean(this.preloader && this.preloader.isSupported);
+  }
+
+  get fullscreenSupported() {
+    return Boolean(this.fullscreen && this.fullscreen.isSupported);
+  }
+
+  async adAvailable(ad) {
+    if (!ad || !ad.isSupported) return false;
+    return (await withTimeout(ad.canShow(), CALL_TIMEOUT, false)) === true;
+  }
+
+  async showAd(ad) {
+    if (!(await this.adAvailable(ad))) return { rendered: false, reason: 'NOT_AVAILABLE' };
+    try {
+      const result = await withTimeout(ad.show(), 120000, { rendered: false, reason: 'TIMEOUT' });
+      return { rendered: result?.rendered === true, reason: result?.reason || null };
+    } catch (error) {
+      console.warn('[pikabu] ad show() failed:', error);
+      return { rendered: false, reason: 'EXCEPTION' };
+    }
+  }
+
+  /** Entry banner: only allowed on mobile and before sdk.gameStarted(). */
+  async showPreloader() {
+    return this.showAd(this.preloader);
+  }
+
+  /** Break banner: between levels; the platform enforces a 120 s cooldown. */
+  async showFullscreen() {
+    return this.showAd(this.fullscreen);
+  }
+
   /* --------------------------------------------------------------- cloud */
 
   readSave() {

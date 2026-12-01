@@ -384,6 +384,17 @@ svg.sprite {
 
 .menu-row__quests {
   position: relative;
+  /* Two buttons fill the first row, the quests button gets a full-width row of
+     its own instead of leaving a lonely empty cell (T-013). */
+  grid-column: 1 / -1;
+  padding-right: 44px;
+}
+
+/* The full-width row pushes a corner badge off the screen edge: keep it inside. */
+.menu-row__quests .badge {
+  top: 50%;
+  right: 14px;
+  transform: translateY(-50%);
 }
 
 .badge {
@@ -693,6 +704,9 @@ svg.sprite {
   white-space: nowrap;
   box-shadow: 0 10px 24px rgba(0, 6, 24, 0.45), 0 0 0 4px rgba(255, 200, 70, 0.06);
   animation: hintIn 0.25s ease both;
+  /* The hint floats over the first bubble row: let taps through to the board and
+     keep only the cancel button interactive. */
+  pointer-events: none;
 }
 
 .target-hint[hidden] {
@@ -715,6 +729,7 @@ svg.sprite {
   color: #ffe7a1;
   padding: 0;
   cursor: pointer;
+  pointer-events: auto;
 }
 
 .target-hint__cancel .icon {
@@ -1669,6 +1684,29 @@ svg.sprite {
   font-weight: 700;
   letter-spacing: 0.03em;
   color: #a9c3e8;
+}
+
+/* Palette of the world: filled dots are in play, hollow ones come later. */
+.world-palette {
+  display: flex;
+  gap: 4px;
+  margin-top: 5px;
+}
+
+.world-palette i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  border: 1px solid rgba(169, 195, 232, 0.3);
+  background: transparent;
+  opacity: 0.55;
+}
+
+.world-palette i.is-on {
+  border-color: transparent;
+  background: var(--dot);
+  opacity: 1;
+  box-shadow: 0 0 6px color-mix(in srgb, var(--dot) 60%, transparent);
 }
 
 .level-world__lock {
@@ -2899,4 +2937,140 @@ body.has-banner .app {
 .coins-row.is-busy .coin-pack {
   opacity: 0.55;
   filter: saturate(0.6);
+}
+
+/* A payment in flight: the buttons stay visible but stop accepting taps. */
+.coin-pack:disabled,
+#btnRemoveAds:disabled {
+  pointer-events: none;
+}
+
+/* Persistent payment status under the coin packs. */
+.coins-note {
+  margin: 10px 4px 0;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: rgba(12, 34, 78, 0.7);
+  border: 1px solid rgba(120, 176, 255, 0.22);
+  color: #cfe2ff;
+  font-size: 12px;
+  line-height: 1.35;
+  text-align: center;
+}
+
+.coins-note[hidden] {
+  display: none;
+}
+/* ------------------------------------------------ engagement additions */
+.icon-btn--gift {
+  position: relative;
+}
+
+.icon-btn--gift.is-ready {
+  color: #ffd35c;
+}
+
+.badge--dot {
+  top: -4px;
+  right: -4px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.quest-claim-all {
+  width: 100%;
+  margin: 0 0 14px;
+}
+
+.modal-note {
+  margin: -2px 0 12px;
+  font-size: 13px;
+  line-height: 1.35;
+  color: #cfe0ff;
+  text-align: center;
+}
+
+.modal-note[hidden] {
+  display: none;
+}
+
+.shop-item__short {
+  margin: 4px 0 0;
+  font-size: 11px;
+  font-weight: 700;
+  color: #ff9a9a;
+}
+
+.stats-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.stats-grid div {
+  padding: 8px 6px;
+  border-radius: 12px;
+  border: 1px solid rgba(120, 176, 255, 0.2);
+  background: rgba(10, 30, 70, 0.55);
+  text-align: center;
+}
+
+.stats-grid small {
+  display: block;
+  font-size: 10px;
+  opacity: 0.7;
+}
+
+.stats-grid b {
+  font-size: 15px;
+}
+
+/* Reduced motion: the manual switch and the system preference. */
+.reduce-motion *,
+.reduce-motion *::before,
+.reduce-motion *::after {
+  animation-duration: 0.001ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.001ms !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}
+
+/* Player id for support (T-021). */
+.client-id-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.client-id-row code {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(8, 24, 58, 0.6);
+  border: 1px solid rgba(120, 176, 255, 0.18);
+  font-size: 11px;
+  color: #cfe2ff;
+  word-break: break-all;
+}
+
+.settings-hint {
+  display: block;
+  margin-top: 6px;
+  font-size: 11px;
+  color: rgba(207, 226, 255, 0.65);
 }

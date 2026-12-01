@@ -72,7 +72,7 @@ export const BUBBLES_PER_COIN = 4;
 /**
  * Level payouts. What the level earned while it was played (one coin per four
  * bubbles plus the win bonus) is divided before it reaches the wallet:
- * a won level pays 1/2.2, a lost one pays 1/3. Everything is rounded down.
+ * a won level pays 1/3, a lost one pays 1/4. Everything is rounded down.
  * Shop prices, booster costs and other rewards are not affected.
  */
 export const REWARD = {
@@ -100,6 +100,18 @@ export const REMOVE_ADS_PRODUCT = { id: 'remove_ads', price: '199 ₽' };
 
 export const START_COINS = 50;
 export const START_BOOSTERS = { bomb: 1, lightning: 1, rainbow: 1, rocket: 1 };
+
+/** Public game address used by "share the result". */
+export const SHARE_URL = 'https://vadim2451782.github.io/bubble-pop/';
+
+/** Russian plural helper: plural(2, 'монета', 'монеты', 'монет') -> 'монеты'. */
+export function plural(n, one, few, many) {
+  const mod10 = Math.abs(n) % 10;
+  const mod100 = Math.abs(n) % 100;
+  if (mod10 === 1 && mod100 !== 11) return one;
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return few;
+  return many;
+}
 
 export const MAX_LEVEL = 1000;
 

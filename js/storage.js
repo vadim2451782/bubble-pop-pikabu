@@ -40,15 +40,17 @@ export function createDefaultState() {
     unlocked: 1,
     currentLevel: 1,
     levels: {},
-    settings: { sound: true, music: true, hintDismissed: false },
+    settings: { sound: true, music: true, hintDismissed: false, reducedMotion: false },
     /** Non-consumable purchases: removeAds disables banner and interstitials. */
     entitlements: { removeAds: false },
     /** Processed purchase ids, so a repeated callback never pays twice. */
     purchases: [],
-    /** Daily login bonus: last claimed day and the running streak. */
-    daily: { day: '', streak: 0 },
+    /** Daily login bonus: last claimed day, the running streak and the claim time. */
+    daily: { day: '', streak: 0, lastClaimAt: 0 },
     /** Daily quests: the day they belong to, progress and claimed ids. */
     quests: { day: '', progress: { levels: 0, bubbles: 0, stars: 0 }, claimed: [] },
+    /** Payment that was still confirming when the app went to the bank page. */
+    pendingPayment: null,
     /** Cosmetics: owned ids and the active theme/skin. */
     cosmetics: { themes: ['classic'], skins: ['classic'], theme: 'classic', skin: 'classic' },
     createdAt: Date.now(),
@@ -137,16 +139,23 @@ export class Store {
       state.settings.sound = parsed.settings.sound !== false;
       state.settings.music = parsed.settings.music !== false;
       state.settings.hintDismissed = parsed.settings.hintDismissed === true;
+      state.settings.reducedMotion = parsed.settings.reducedMotion === true;
     }
 
     state.entitlements.removeAds = parsed.entitlements?.removeAds === true;
     state.purchases = Array.isArray(parsed.purchases)
       ? parsed.purchases.filter((id) => typeof id === 'string').slice(-200)
       : [];
+    const pending = parsed.pendingPayment;
+    state.pendingPayment =
+      pending && typeof pending.id === 'string' && pending.id
+        ? { id: pending.id.slice(0, 64), at: int(pending.at, 0, 0) }
+        : null;
 
     // Daily bonus
     state.daily.day = typeof parsed.daily?.day === 'string' ? parsed.daily.day : '';
     state.daily.streak = int(parsed.daily?.streak, 0, 0, 7);
+    state.daily.lastClaimAt = int(parsed.daily?.lastClaimAt, 0, 0);
 
     // Daily quests: a save from another day starts with fresh progress.
     const today = dayKey();
@@ -291,6 +300,8 @@ export class Store {
 
   /** Index of today's reward in DAILY_REWARDS, or null when already claimed. */
   dailyRewardIndex() {
+    // A clock rolled back to "yesterday" must not mint a second gift.
+    if (this.state.daily.lastClaimAt && Date.now() < this.state.daily.lastClaimAt) return null;
     if (this.state.daily.day === dayKey()) return null;
     const yesterday = previousDayKey();
     const streak = this.state.daily.day === yesterday ? this.state.daily.streak : 0;
@@ -310,6 +321,7 @@ export class Store {
     const reward = DAILY_REWARDS[index];
     this.state.daily.day = dayKey();
     this.state.daily.streak = Math.min(DAILY_REWARDS.length, index + 1);
+    this.state.daily.lastClaimAt = Date.now();
     this.state.coins += reward;
     this.save();
     return { ok: true, reward, streak: this.state.daily.streak, coins: this.state.coins };
@@ -321,6 +333,13 @@ export class Store {
   questProgress(metric, amount = 1) {
     if (!(metric in this.state.quests.progress)) return;
     if (amount <= 0) return;
+    // A session that spans midnight must start the new day's quests, not add to
+    // yesterday's counters until the next reload.
+    if (this.state.quests.day !== dayKey()) {
+      this.state.quests.day = dayKey();
+      this.state.quests.progress = { levels: 0, bubbles: 0, stars: 0 };
+      this.state.quests.claimed = [];
+    }
     const cap = QUESTS.filter((quest) => quest.metric === metric)
       .reduce((max, quest) => Math.max(max, quest.target), 0);
     if (!cap) return;
@@ -424,21 +443,54 @@ export class Store {
    * Records a purchase once. Returns false for a repeated callback or a
    * purchase id that was already applied, so coins are never paid twice.
    */
-  grantPurchase(productId, purchaseId = '') {
+  grantPurchase(productId, purchaseId = '', coins = 0) {
     const key = purchaseId ? `${productId}:${purchaseId}` : productId;
     if (this.state.purchases.includes(key)) return false;
     if (productId === 'remove_ads' && this.hasRemoveAds) return false;
     this.state.purchases.push(key);
     if (this.state.purchases.length > 200) this.state.purchases.splice(0, this.state.purchases.length - 200);
     if (productId === 'remove_ads') this.state.entitlements.removeAds = true;
+    // Coins land in the same save as the purchase id: a crash between two saves
+    // used to leave a paid purchase without its coins.
+    const reward = int(coins, 0, 0);
+    if (reward) this.state.coins += reward;
     this.save();
     return true;
   }
 
+  /** Payment created but not confirmed yet (app may be in the bank browser). */
+  setPendingPayment(paymentId, at = Date.now()) {
+    if (!paymentId) return null;
+    this.state.pendingPayment = { id: String(paymentId).slice(0, 64), at };
+    this.save();
+    return this.state.pendingPayment;
+  }
+
+  clearPendingPayment() {
+    if (!this.state.pendingPayment) return;
+    this.state.pendingPayment = null;
+    this.save();
+  }
+
+  /** Pending id younger than maxAgeMs, or null when there is nothing to resume. */
+  pendingPaymentId(maxAgeMs = 15 * 60 * 1000) {
+    const pending = this.state.pendingPayment;
+    if (!pending?.id) return null;
+    if (pending.at && Date.now() - pending.at > maxAgeMs) return null;
+    return pending.id;
+  }
+
   resetProgress() {
     const settings = { ...this.state.settings };
+    // The purchase ledger and paid entitlements are not progress: keeping them
+    // stops the server's claim() (it returns all purchases of the device) from
+    // paying the old packs again after a reset.
+    const purchases = [...this.state.purchases];
+    const entitlements = { ...this.state.entitlements };
     this.state = createDefaultState();
     this.state.settings = settings;
+    this.state.purchases = purchases;
+    this.state.entitlements = entitlements;
     this.state.currentLevel = 1;
     this.save();
     return this.state;

@@ -304,7 +304,10 @@ export class Game {
     }));
 
     this.grid.removeCells(removed);
-    const falling = this.grid.findFloating();
+    // Lightning is a targeted colour wipe: it removes the chosen colour and must
+    // not knock the rest of the board off the ceiling (players read that as a
+    // bug). Normal matches, bomb and rocket still drop detached clusters.
+    const falling = type === 'lightning' ? [] : this.grid.findFloating();
     const fallingWithColors = falling.map(({ r, c }) => ({
       r,
       c,

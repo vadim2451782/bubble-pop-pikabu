@@ -2,7 +2,7 @@
  * Application controller: boots the game, wires DOM input, animation loop,
  * screen transitions, boosters, audio and PWA registration.
  */
-import { ADS_COIN_PACK, BOOSTERS, BOOSTER_ORDER, BUNDLES, COIN_PACKS, ECONOMY, LOSE_CONTINUE_SHOTS, MAX_LEVEL, RAINBOW, REMOVE_ADS_PRODUCT, REWARD, SCORE, TUNING } from './config.js';
+import { ADS_COIN_PACK, BOOSTERS, BOOSTER_ORDER, BUNDLES, COIN_PACKS, ECONOMY, LOSE_CONTINUE_SHOTS, MAX_LEVEL, QUESTS, RAINBOW, REMOVE_ADS_PRODUCT, REWARD, SCORE, SHARE_URL, TUNING, plural } from './config.js';
 import { getLevel, getNextLevel, LEVELS } from './levels.js';
 import { createLayout } from './layout.js';
 import { Game } from './game.js';
@@ -12,7 +12,7 @@ import { AudioEngine } from './audio.js';
 import { UI } from './ui.js';
 import { platform } from './platform.js';
 import { ads } from './ads.js';
-import { iap } from './iap.js';
+import { clientId, iap } from './iap.js';
 import { net } from './net.js';
 import { vkplay } from './vkplay.js';
 import { bubbleAtPoint, clampAimAngle } from './physics.js';
@@ -39,6 +39,13 @@ let lastTs = 0;
 let currentMetaBack = 'menu';
 /** Board state right before the last shot, for the paid undo. */
 let lastShotSnapshot = null;
+/**
+ * Boosters may cascade (removing a colour can detach the rest of the board).
+ * A short pause after one use keeps the falling animation readable and stops a
+ * second booster from being applied mid-drop, which looked like a bug.
+ */
+const BOOSTER_COOLDOWN_MS = 700;
+let boosterCooldownUntil = 0;
 let currentSettingsBack = 'menu';
 let resizeQueued = false;
 let activePointerId = null;
@@ -405,6 +412,23 @@ function settleLevelReward(outcome) {
   return paid;
 }
 
+/** How many turns were missing for the next star tier (win screen hint). */
+function starHint(game) {
+  if (!game || game.stars >= 3 || !game.startShots) return '';
+  const shots = game.shots;
+  const three = Math.ceil(game.startShots * 0.4);
+  if (three > shots) {
+    const missing = three - shots;
+    return `До 3★ не хватило ${missing} ${plural(missing, 'хода', 'ходов', 'ходов')}`;
+  }
+  const two = Math.ceil(game.startShots * 0.15);
+  if (two > shots) {
+    const missing = two - shots;
+    return `До 2★ не хватило ${missing} ${plural(missing, 'хода', 'ходов', 'ходов')}`;
+  }
+  return '';
+}
+
 function finishWin() {
   if (!game || game.phase !== 'won' || resultScreenOpen) return;
   resultScreenOpen = true;
@@ -433,10 +457,41 @@ function finishWin() {
     stars,
     coins: paid,
     nextExists: !!next,
+    hint: starHint(game),
   });
   ads.maybeInterstitial();
   for (let i = 0; i < stars; i += 1) {
     setTimeout(() => audio.play('star'), 420 + i * 240);
+  }
+}
+
+/** Native share sheet, with a clipboard fallback for browsers without one. */
+async function shareWin() {
+  if (!game) return;
+  const stars = Math.max(1, game.stars || 1);
+  const title = 'Лопни пузыри';
+  const text = `Я прошёл уровень ${game.level.id} в «Лопни пузыри» — ${stars}★ и ${game.score} очков. Попробуй побить! ${SHARE_URL}`;
+  // Android WebView has no navigator.share: the Capacitor plugin opens the
+  // system chooser (Telegram, WhatsApp, VK, mail - the same list as on iOS).
+  const nativeShare = window.Capacitor?.Plugins?.NativeShare;
+  if (nativeShare?.share) {
+    try {
+      await nativeShare.share({ title, text });
+      return;
+    } catch (error) {
+      console.warn('[share] native sheet failed, falling back:', error);
+    }
+  }
+  try {
+    if (navigator.share) {
+      await navigator.share({ title, text });
+      return;
+    }
+    await navigator.clipboard.writeText(text);
+    ui.toast('Результат скопирован — вставьте в чат');
+  } catch (error) {
+    if (error?.name === 'AbortError') return;
+    ui.toast('Не удалось поделиться');
   }
 }
 
@@ -623,6 +678,7 @@ function claimDaily() {
   }
   ui.setCoins(store.coins);
   ui.renderQuests();
+  ui.renderGift();
   audio.play('buy');
   ui.toast(`Ежедневный бонус: +${result.reward} монет`);
 }
@@ -637,6 +693,44 @@ function claimQuest(id) {
   ui.renderQuests();
   audio.play('buy');
   ui.toast(`Задание выполнено: +${result.reward} монет`);
+}
+
+/** Collects the daily bonus and every finished quest in one tap. */
+function claimAll() {
+  let total = 0;
+  const daily = store.claimDaily();
+  if (daily.ok) total += daily.reward;
+  for (const quest of QUESTS) {
+    if (store.questClaimed(quest.id)) continue;
+    if (store.questProgressOf(quest) < quest.target) continue;
+    const result = store.claimQuest(quest.id);
+    if (result.ok) total += result.reward;
+  }
+  if (!total) {
+    ui.toast('Пока нечего забирать');
+    return;
+  }
+  ui.setCoins(store.coins);
+  ui.renderQuests();
+  ui.renderGift();
+  audio.play('buy');
+  ui.toast(`Забрали ${total} ${plural(total, 'монету', 'монеты', 'монет')}`);
+}
+
+/** Daily bonus from the menu header; the same reward as in "Задания". */
+function claimDailyFromMenu() {
+  if (store.dailyRewardIndex() === null) {
+    ui.toast('Подарок уже получен — заходите завтра');
+    return;
+  }
+  claimDaily();
+}
+
+function toggleMotion() {
+  const next = !store.settings.reducedMotion;
+  store.setSettings({ reducedMotion: next });
+  ui.applySettings();
+  audio.play('click');
 }
 
 function buyBundle(id) {
@@ -730,6 +824,8 @@ function openShop(from = 'menu') {
   ui.renderShop();
   ui.setCoins(store.coins, { bump: false });
   refreshAds();
+  // Warm the payment function while the player is still choosing a pack.
+  iap.warmup();
   refreshStoreShop();
   refreshVkPlayShop();
   // The native rewarded ad may still be loading; check again in a moment.
@@ -743,6 +839,11 @@ async function refreshStoreShop() {
     return;
   }
   if (!window.__STORE__) return;
+  if (!iap.ready) {
+    // The player can open the shop before the first health check finishes (or
+    // after a failed one). Retry once so the packs are there from the first visit.
+    await iap.init();
+  }
   if (!iap.ready) {
     ui.renderCoinShop({});
     ui.setBannerSlot(false);
@@ -773,8 +874,7 @@ function applyClaimedPurchases(purchases) {
   for (const item of purchases) {
     const pack = COIN_PACKS.find((pack) => pack.id === item.productId);
     if (pack) {
-      if (!store.grantPurchase(pack.id, item.paymentId)) continue;
-      store.addCoins(pack.coins);
+      if (!store.grantPurchase(pack.id, item.paymentId, pack.coins)) continue;
       granted = true;
     } else if (item.productId === REMOVE_ADS_PRODUCT.id) {
       if (!store.grantPurchase(item.productId, item.paymentId)) continue;
@@ -783,67 +883,216 @@ function applyClaimedPurchases(purchases) {
     }
   }
   if (!granted) return;
+  store.clearPendingPayment();
   ui.setCoins(store.coins);
+  ui.setShopStatus('');
   ui.renderShop();
   ui.renderMenu();
   ui.toast('Покупка начислена');
 }
-async function buyCoinsPack(productId) {
-  const pack = COIN_PACKS.find((item) => item.id === productId);
-  if (!pack) return;
+/** Progress copy under the coin packs while a purchase is running. */
+const PURCHASE_STATUS = {
+  opening: 'Открываю страницу оплаты…',
+  slow: 'Соединяемся с оплатой — до 15 секунд…',
+  open: 'Оплата открыта в браузере — после оплаты вернитесь в игру',
+  check: 'Проверяем оплату…',
+  pending: 'Проверяем оплату… Если вы отменили её — напишем сразу',
+  cancelled: 'Оплата отменена',
+  expired: 'Оплата не завершена — можно попробовать ещё раз',
+};
+
+/** Watchers by payment id: re-entering the shop must not start a second one. */
+const pendingWatchers = new Map();
+
+function stopPendingWatcher(paymentId) {
+  const stop = pendingWatchers.get(paymentId);
+  if (stop) stop();
+  pendingWatchers.delete(paymentId);
+}
+
+/** A payment still confirming: keep checking the bank, then grant it in place. */
+function watchPendingPayment(paymentId) {
+  if (!paymentId) return;
+  stopPendingWatcher(paymentId);
+  const stop = iap.watchPayment(paymentId, {
+    // Fast checks right after returning from the bank: a cancellation must show
+    // up in seconds, not after the first 10 s delay.
+    delays: [2, 3, 5, 8, 12, 20, 30, 60, 120, 180, 300],
+    onPaid: async (id, purchases = []) => {
+      stopPendingWatcher(id);
+      store.clearPendingPayment();
+      // claim() may already have handed the purchases over — apply them at once.
+      if (Array.isArray(purchases) && purchases.length) {
+        applyClaimedPurchases(purchases);
+        refreshStoreShop();
+        return;
+      }
+      // The server may need a moment to record the payment after the bank says yes.
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        const claimed = await iap.claim();
+        if (claimed.length) {
+          applyClaimedPurchases(claimed);
+          refreshStoreShop();
+          return;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 4000));
+      }
+    },
+    onCanceled: () => {
+      // Cancelled in the bank page: stop pretending the payment is still on its
+      // way. The player is already back in the app by now (deep link from
+      // pay-return.html).
+      stopPendingWatcher(paymentId);
+      store.clearPendingPayment();
+      ui.setShopStatus(PURCHASE_STATUS.cancelled);
+      ui.setShopBusy(false);
+      refreshStoreShop();
+      ui.toast('Оплата отменена');
+      setTimeout(() => ui.setShopStatus(''), 5000);
+    },
+    onExpired: () => {
+      // The checking window ended without an answer from the bank. Do not leave
+      // "Платёж ещё обрабатывается" on screen forever.
+      stopPendingWatcher(paymentId);
+      store.clearPendingPayment();
+      ui.setShopStatus(PURCHASE_STATUS.expired);
+      ui.setShopBusy(false);
+      refreshStoreShop();
+      setTimeout(() => ui.setShopStatus(''), 8000);
+    },
+  });
+  pendingWatchers.set(paymentId, stop);
+}
+
+/** The app may have been killed on the bank page: finish what was started. */
+async function resumePendingPayment() {
+  const paymentId = store.pendingPaymentId();
+  if (!paymentId || !iap.ready) return;
+  const status = await iap.paymentStatus(paymentId);
+  if (status === 'canceled') {
+    store.clearPendingPayment();
+    ui.setShopStatus(PURCHASE_STATUS.cancelled);
+    ui.toast('Оплата отменена');
+    setTimeout(() => ui.setShopStatus(''), 5000);
+    return;
+  }
+  if (status === 'succeeded') {
+    store.clearPendingPayment();
+    applyClaimedPurchases(await iap.claim());
+    return;
+  }
+  // Still pending (or unknown): keep watching instead of leaving the state in limbo.
+  ui.setShopStatus(PURCHASE_STATUS.pending);
+  watchPendingPayment(paymentId);
+}
+
+/** One place that turns a purchase failure into a message a player understands. */
+function purchaseFailureMessage(result) {
+  switch (result?.reason) {
+    case 'BUSY':
+      return 'Оплата уже идёт — подождите немного';
+    case 'CANCELLED':
+      return 'Оплата отменена';
+    case 'PENDING':
+      return 'Платёж ещё обрабатывается — монеты придут автоматически';
+    case 'NETWORK':
+      return 'Нет связи с оплатой — попробуйте ещё раз';
+    case 'TIMEOUT':
+      return 'Оплата не открылась — проверьте интернет и попробуйте ещё раз';
+    case 'NOT_READY':
+    case 'NOT_CONFIGURED':
+    case 'NATIVE_BILLING_NOT_CONFIGURED':
+    case 'BACKEND_NOT_CONFIGURED':
+    case 'NO_BRIDGE':
+    case 'NO_BACKEND':
+      return 'Покупки недоступны в этой сборке';
+    default:
+      return 'Не удалось совершить покупку';
+  }
+}
+
+function purchasesUnavailableMessage() {
+  return iap.unavailableReason === 'BACKEND_UNREACHABLE'
+    ? 'Нет связи с оплатой — попробуйте ещё раз'
+    : 'Покупки недоступны в этой сборке';
+}
+
+/** Starts a purchase and routes every outcome (success / pending / cancel). */
+async function runPurchase(productId, onSuccess) {
   if (!iap.ready) {
-    ui.toast('Оплата временно недоступна');
+    ui.toast(purchasesUnavailableMessage());
+    return;
+  }
+  // One payment at a time: a second pack while the first is still confirming made
+  // claim() return both and left the status line ambiguous.
+  if (store.pendingPaymentId()) {
+    ui.toast('Платёж ещё обрабатывается — дождитесь результата');
     return;
   }
   ui.setShopBusy(true);
-  const result = await iap.buy(productId);
+  ui.setShopStatus(PURCHASE_STATUS.opening);
+  const slowWarmup = setTimeout(() => ui.setShopStatus(PURCHASE_STATUS.slow), 5000);
+  const result = await iap.buy(productId, {
+    onOpen: () => ui.setShopStatus(PURCHASE_STATUS.open),
+    onCheck: () => ui.setShopStatus(PURCHASE_STATUS.check),
+  });
+  clearTimeout(slowWarmup);
   ui.setShopBusy(false);
-  if (!result.ok) {
-    if (result.reason === 'BUSY') ui.toast('Предыдущий платёж ещё обрабатывается');
-    else ui.toast(result.reason === 'CANCELLED' ? 'Покупка отменена' : 'Не удалось совершить покупку');
+  if (result.ok) {
+    store.clearPendingPayment();
+    ui.setShopStatus('');
+    onSuccess(result);
     return;
   }
-  const applied = store.grantPurchase(productId, result.purchaseId || String(Date.now()));
-  if (!applied) {
-    ui.toast('Эта покупка уже учтена');
+  // A pending payment is not an error: keep a calm status line, no toast.
+  if (result.reason === 'PENDING') {
+    ui.setShopStatus(PURCHASE_STATUS.pending);
+    store.setPendingPayment(result.paymentId);
+    watchPendingPayment(result.paymentId);
     return;
   }
-  store.addCoins(pack.coins);
-  unlockAudio();
-  audio.play('buy');
-  ui.setCoins(store.coins);
-  ui.renderShop();
-  ui.renderMenu();
-  refreshStoreShop();
-  ui.toast(`+${pack.coins} монет`);
+  ui.setShopStatus('');
+  ui.toast(purchaseFailureMessage(result));
+}
+
+async function buyCoinsPack(productId) {
+  const pack = COIN_PACKS.find((item) => item.id === productId);
+  if (!pack) return;
+  await runPurchase(productId, (result) => {
+    // No synthetic id fallback: an empty id would key the purchase by product,
+    // which is safer than a fresh Date.now() that could grant twice.
+    if (!store.grantPurchase(productId, result.purchaseId || '', pack.coins)) {
+      ui.toast('Эта покупка уже учтена');
+      return;
+    }
+    unlockAudio();
+    audio.play('buy');
+    ui.setCoins(store.coins);
+    ui.renderShop();
+    ui.renderMenu();
+    refreshStoreShop();
+    ui.toast(`+${pack.coins} монет`);
+  });
 }
 
 async function buyRemoveAds() {
   if (store.hasRemoveAds) return;
-  if (!iap.ready) {
-    ui.toast('Оплата временно недоступна');
-    return;
-  }
-  ui.setShopBusy(true);
-  const result = await iap.buy(REMOVE_ADS_PRODUCT.id);
-  ui.setShopBusy(false);
-  if (!result.ok) {
-    if (result.reason === 'BUSY') ui.toast('Предыдущий платёж ещё обрабатывается');
-    else ui.toast(result.reason === 'CANCELLED' ? 'Покупка отменена' : 'Не удалось совершить покупку');
-    return;
-  }
-  store.grantPurchase(REMOVE_ADS_PRODUCT.id, result.purchaseId || '');
-  ads.setRemoveAds(true);
-  ui.setBannerReserved(false);
-  ui.setBannerSlot(false);
-  ui.renderShop();
-  ui.renderMenu();
-  refreshStoreShop();
-  ui.toast('Реклама отключена');
+  await runPurchase(REMOVE_ADS_PRODUCT.id, (result) => {
+    store.grantPurchase(REMOVE_ADS_PRODUCT.id, result.purchaseId || '');
+    ads.setRemoveAds(true);
+    ui.setBannerReserved(false);
+    ui.setBannerSlot(false);
+    ui.renderShop();
+    ui.renderMenu();
+    refreshStoreShop();
+    ui.toast('Реклама отключена');
+  });
 }
 
 function backFromShop() {
   ads.hideBanner();
+  // Do not carry a purchase status line into the next visit of the shop.
+  ui.setShopStatus('');
   if (currentMetaBack === 'pause' && game) {
     ui.showScreen('pause');
     paused = true;
@@ -864,6 +1113,9 @@ function openSettings(from = 'menu') {
   if (from === 'pause') paused = true;
   ui.showScreen('settings');
   ui.applySettings();
+  ui.renderStats();
+  const idNode = document.getElementById('clientId');
+  if (idNode) idNode.textContent = clientId() || '—';
   audio.play('click');
 }
 
@@ -876,9 +1128,29 @@ function backFromSettings() {
   }
 }
 
-function nextLevel() {
+let platformLevelsSinceAd = 0;
+let platformAdBusy = false;
+
+async function nextLevel() {
   const next = getNextLevel(currentLevelId);
-  if (next && next.id <= store.unlocked) {
+  const hasNext = Boolean(next && next.id <= store.unlocked);
+  // Fullscreen between levels: the platform allows it in breaks only and
+  // throttles it to one show per 120 seconds; we add a two-level rhythm.
+  if (hasNext && platform.enabled && !platformAdBusy && platform.fullscreenSupported) {
+    platformLevelsSinceAd += 1;
+    if (platformLevelsSinceAd >= 2) {
+      platformLevelsSinceAd = 0;
+      platformAdBusy = true;
+      paused = true;
+      try {
+        await platform.showFullscreen();
+      } finally {
+        paused = false;
+        platformAdBusy = false;
+      }
+    }
+  }
+  if (hasNext) {
     startLevel(next.id);
   } else {
     openLevels();
@@ -1008,6 +1280,7 @@ function cancelBooster() {
 
 function onBoosterClick(type) {
   if (!game || game.phase !== 'aim' || view.flying || paused || resultScreenOpen) return;
+  if (performance.now() < boosterCooldownUntil) return;
   if (!BOOSTER_ORDER.includes(type)) return;
   unlockAudio();
 
@@ -1075,6 +1348,7 @@ function onBoosterClick(type) {
 function applyBoosterAt(cell) {
   const type = view.boosterMode;
   if (!type || !game || game.phase !== 'aim') return;
+  if (performance.now() < boosterCooldownUntil) return;
   if (store.boosterCount(type) <= 0) {
     cancelBooster();
     ui.toast('Бустеры закончились');
@@ -1082,6 +1356,7 @@ function applyBoosterAt(cell) {
   }
   const result = game.useBooster(type, cell);
   if (!result) return;
+  boosterCooldownUntil = performance.now() + BOOSTER_COOLDOWN_MS;
   store.consumeBooster(type);
   cancelBooster();
   ui.syncHud(game);
@@ -1104,6 +1379,10 @@ function handleBoosterResult(result, type) {
     audio.play('bomb');
   } else if (type === 'lightning') {
     const seen = new Set();
+    // A lightning can remove 20+ bubbles at once; drawing a ring on every one
+    // flooded the screen with colour flashes (looked like falling bubbles were
+    // highlighted red). Keep the streaks, sample the rings.
+    let rings = 0;
     for (const cell of result.removed) {
       const x = layout.cellX(cell.r, cell.c);
       const y = layout.cellY(cell.r);
@@ -1111,8 +1390,11 @@ function handleBoosterResult(result, type) {
         renderer.addStreak(x, layout.top, x, y, '#bdefff', 3.2, 0.45);
         seen.add(cell.c);
       }
-      renderer.addParticles(x, y, cell.color, 7, 0.9);
-      renderer.ring(x, y, cell.color, R * 1.9);
+      renderer.addParticles(x, y, cell.color, 4, 0.9);
+      if (rings < 10) {
+        renderer.ring(x, y, cell.color, R * 1.9);
+        rings += 1;
+      }
     }
     renderer.flash(0.22, '#c9f2ff');
     renderer.shake(8);
@@ -1341,6 +1623,9 @@ function onAction(action, data = {}) {
     case 'claimDaily':
       claimDaily();
       break;
+    case 'claimAll':
+      claimAll();
+      break;
     case 'claimQuest':
       claimQuest(data.quest);
       break;
@@ -1422,6 +1707,9 @@ function onAction(action, data = {}) {
     case 'next':
       nextLevel();
       break;
+    case 'shareWin':
+      shareWin();
+      break;
     case 'menu':
       returnToMenu();
       break;
@@ -1467,6 +1755,18 @@ document.getElementById('btnSound').addEventListener('click', toggleSound);
 document.getElementById('btnMusic').addEventListener('click', toggleMusic);
 document.getElementById('toggleSound').addEventListener('click', toggleSound);
 document.getElementById('toggleMusic').addEventListener('click', toggleMusic);
+document.getElementById('toggleMotion')?.addEventListener('click', toggleMotion);
+document.getElementById('dailyGift')?.addEventListener('click', claimDailyFromMenu);
+document.getElementById('copyClientId')?.addEventListener('click', async () => {
+  const value = clientId();
+  if (!value) return;
+  try {
+    await navigator.clipboard.writeText(value);
+    ui.toast('ID скопирован');
+  } catch {
+    ui.toast('Не удалось скопировать');
+  }
+});
 document.getElementById('btnCancelBooster').addEventListener('click', () => {
   // The cross only hides the hint bar (it covers the top row). The booster
   // itself stays armed and is cancelled by tapping its button again.
@@ -1563,6 +1863,9 @@ async function bootPlatform() {
     ui.toast('Прогресс загружен из облака', 2600);
   }
   await refreshAds();
+  // Entry banner: must run before the platform is told the game is ready.
+  const preloader = await platform.showPreloader();
+  if (preloader.rendered) console.info('[pikabu] preloader shown');
   platform.markStarted();
   console.info('[pikabu] SDK ready, gameStarted() sent.');
 }
@@ -1581,12 +1884,21 @@ ui.applyTheme();
 
 async function bootStoreBuild() {
   if (!window.__STORE__) return;
+  // Start the payment health check immediately: ads init can take seconds, and
+  // the shop must already have its packs the first time the player opens it.
+  const iapReady = iap.init();
   await ads.init();
   // Measure the banner strip once at boot: reserving a guessed height later
   // made the whole board jump when the real ad height arrived.
   ads.bannerHeight(bannerWidth());
-  await iap.init();
+  await iapReady;
   ads.setRemoveAds(store.hasRemoveAds);
+  // Keep the payment function warm: its cold start used to add 5-15 s to the
+  // first tap on "buy" (T-021).
+  iap.warmup();
+  setInterval(() => {
+    if (document.visibilityState === 'visible') iap.warmup();
+  }, 10 * 60 * 1000);
   if (iap.ready) {
     const owned = await iap.restore();
     for (const purchase of owned) {
@@ -1600,9 +1912,20 @@ async function bootStoreBuild() {
   // Purchases paid earlier but not applied (app was closed on the payment
   // page) are handed back by the server for this device and granted here.
   applyClaimedPurchases(await iap.claim());
-  net.onChange((online) => {
+  // A payment that was still confirming when the app was killed: finish it.
+  await resumePendingPayment();
+  // The bank may finish after our polling window: whenever the player comes
+  // back to the app, ask the server again instead of showing a failure.
+  document.addEventListener('visibilitychange', async () => {
+    if (document.visibilityState !== 'visible' || !iap.ready) return;
+    applyClaimedPurchases(await iap.claim());
+    if (store.pendingPaymentId()) resumePendingPayment();
+  });
+  net.onChange(async (online) => {
     if (online) {
       ui.hideOffline();
+      // A purchase recorded while offline is claimed as soon as the link is back.
+      if (iap.ready) applyClaimedPurchases(await iap.claim());
     } else {
       if (game && !resultScreenOpen) pauseGame();
       ui.showOffline();
@@ -1736,11 +2059,11 @@ if (QA) {
       refreshAim();
       return game.getState();
     },
-    winNow() {
+    winNow(stars = 3) {
       if (!game) return;
       debugApi.debug.clearBoard();
       game.phase = 'won';
-      game.stars = 3;
+      game.stars = Math.max(1, Math.min(3, Number(stars) || 3));
       finishWin();
     },
     loseNow() {
