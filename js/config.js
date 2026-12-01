@@ -101,8 +101,13 @@ export const REMOVE_ADS_PRODUCT = { id: 'remove_ads', price: '199 ₽' };
 export const START_COINS = 50;
 export const START_BOOSTERS = { bomb: 1, lightning: 1, rainbow: 1, rocket: 1 };
 
-/** Public game address used by "share the result". */
-export const SHARE_URL = 'https://vadim2451782.github.io/bubble-pop/';
+/** Public game address used by "share the result".
+ *  The platform build sets `window.__SHARE_URL__` before the modules load
+ *  (see tools/build-pikabu.mjs), so a player of the Pikabu edition invites
+ *  people to the Pikabu page and not to the standalone PWA. */
+export const SHARE_URL =
+  (typeof window !== 'undefined' && window.__SHARE_URL__) ||
+  'https://vadim2451782.github.io/bubble-pop/';
 
 /** Russian plural helper: plural(2, 'монета', 'монеты', 'монет') -> 'монеты'. */
 export function plural(n, one, few, many) {

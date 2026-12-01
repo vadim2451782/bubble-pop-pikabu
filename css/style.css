@@ -3075,11 +3075,12 @@ body.has-banner .app {
   color: rgba(207, 226, 255, 0.65);
 }
 
-/* Manual-copy fallback behind "Поделиться" --------------------------------
-   The Pikabu frame can forbid both the share sheet and the clipboard: the text
-   is then shown already selected so the system copy still works. */
+/* Share menu: "куда отправить" -------------------------------------------
+   The Pikabu frame can forbid both the system sheet and the clipboard, so the
+   networks open as plain links; the text also goes to the clipboard on every
+   tap, so a blocked popup still leaves something to paste. */
 
-.share-fallback {
+.share-menu {
   position: fixed;
   inset: 0;
   z-index: 90;
@@ -3094,11 +3095,11 @@ body.has-banner .app {
   backdrop-filter: blur(10px);
 }
 
-.share-fallback[hidden] {
+.share-menu[hidden] {
   display: none;
 }
 
-.share-fallback__card {
+.share-menu__card {
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -3111,14 +3112,14 @@ body.has-banner .app {
   color: #eaf4ff;
 }
 
-.share-fallback__card h2 {
+.share-menu__card h2 {
   margin: 0;
   font-size: 20px;
   line-height: 1.2;
   text-align: center;
 }
 
-.share-fallback__hint {
+.share-menu__hint {
   margin: 0;
   font-size: 14px;
   line-height: 1.4;
@@ -3126,9 +3127,62 @@ body.has-banner .app {
   opacity: 0.8;
 }
 
-.share-fallback__area {
+.share-menu__list {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.share-menu__target {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 12px;
+  border: 1px solid rgba(140, 200, 255, 0.28);
+  border-radius: 14px;
+  background: rgba(4, 14, 40, 0.85);
+  color: #eaf4ff;
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.share-menu__target:active {
+  transform: scale(0.97);
+}
+
+.share-menu__target:focus-visible {
+  outline: 2px solid #9fd0ff;
+  outline-offset: 2px;
+}
+
+.share-menu__dot {
+  width: 10px;
+  height: 10px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: #8fc3ff;
+}
+
+.share-menu__dot--telegram { background: #39ade7; }
+.share-menu__dot--whatsapp { background: #4ad35a; }
+.share-menu__dot--vk { background: #5b86bd; }
+.share-menu__dot--ok { background: #ee8208; }
+.share-menu__dot--mail { background: #b0b6c3; }
+
+.share-menu__manual {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.share-menu__manual[hidden] {
+  display: none;
+}
+
+.share-menu__area {
   width: 100%;
-  min-height: 96px;
+  min-height: 92px;
   padding: 10px 12px;
   border: 1px solid rgba(140, 200, 255, 0.35);
   border-radius: 14px;
@@ -3140,11 +3194,8 @@ body.has-banner .app {
   resize: none;
 }
 
-.share-fallback__row {
-  display: flex;
-  gap: 10px;
-}
-
-.share-fallback__row .btn {
-  flex: 1 1 0;
+@media (max-width: 380px) {
+  .share-menu__list {
+    grid-template-columns: 1fr;
+  }
 }

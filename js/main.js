@@ -10,6 +10,7 @@ import { Renderer } from './renderer.js';
 import { Store } from './storage.js';
 import { AudioEngine } from './audio.js';
 import * as fullscreen from './fullscreen.js';
+import { shareMessage, shareTargets } from './share.js';
 import { UI } from './ui.js';
 import { platform } from './platform.js';
 import { ads } from './ads.js';
@@ -148,8 +149,8 @@ function queueResize() {
  */
 const DEMO_ADS = window.__DEMO_ADS__ === true;
 let demoBannerEl = null;
-/** Lazily built overlay for the manual-copy fallback behind "Поделиться". */
-let shareFallback = null;
+/** Lazily built overlay with the networks the result can be sent to. */
+let shareMenu = null;
 
 function setDemoAdStrip(visible, reserve = true) {
   if (!DEMO_ADS) return;
@@ -474,18 +475,21 @@ function finishWin() {
   }
 }
 
-/** Native share sheet, then the clipboard, then a manual-copy screen. */
+/** Native share sheet first (it lists the real apps), then our own network list. */
 async function shareWin() {
   if (!game) return;
-  const stars = Math.max(1, game.stars || 1);
-  const title = 'Лопни пузыри';
-  const text = `Я прошёл уровень ${game.level.id} в «Лопни пузыри» — ${stars}★ и ${game.score} очков. Попробуй побить! ${SHARE_URL}`;
+  const payload = shareMessage({
+    level: game.level.id,
+    stars: Math.max(1, game.stars || 1),
+    score: game.score,
+    url: SHARE_URL,
+  });
   // Android WebView has no navigator.share: the Capacitor plugin opens the
   // system chooser (Telegram, WhatsApp, VK, mail - the same list as on iOS).
   const nativeShare = window.Capacitor?.Plugins?.NativeShare;
   if (nativeShare?.share) {
     try {
-      await nativeShare.share({ title, text });
+      await nativeShare.share({ title: payload.title, text: payload.full });
       return;
     } catch (error) {
       console.warn('[share] native sheet failed, falling back:', error);
@@ -493,49 +497,54 @@ async function shareWin() {
   }
   if (navigator.share) {
     try {
-      await navigator.share({ title, text });
+      await navigator.share({ title: payload.title, text: payload.full });
       return;
     } catch (error) {
       // AbortError means the player closed the sheet — that is not a failure.
       if (error?.name === 'AbortError') return;
-      // Otherwise the frame policy (Pikabu) forbade the sheet: keep going,
-      // the text still has to reach the player somehow.
+      // Otherwise the frame policy (Pikabu) forbade the sheet: our own list of
+      // networks still works, and it is what the player wants anyway.
     }
   }
-  if (await copyText(text)) {
-    ui.toast('Результат скопирован — вставьте в чат');
-    return;
-  }
-  showShareFallback(text);
+  openShareMenu(payload);
 }
 
 /**
- * Last resort for a frame that forbids both the share sheet and the clipboard:
- * the text is shown already selected, so the system copy still works.
+ * The network list: a chat, a mail to one person, or a plain copy when the host
+ * blocks everything. Built once, then reused.
  */
-function showShareFallback(text) {
-  if (!shareFallback) {
+function openShareMenu(payload) {
+  if (!shareMenu) {
     const wrap = document.createElement('div');
-    wrap.className = 'share-fallback';
+    wrap.className = 'share-menu';
     wrap.hidden = true;
     wrap.innerHTML =
-      '<div class="share-fallback__card" role="dialog" aria-modal="true" aria-labelledby="shareFallbackTitle">' +
-      '<h2 id="shareFallbackTitle">Поделиться результатом</h2>' +
-      '<p class="share-fallback__hint">Скопируйте текст и вставьте его в чат или соцсеть.</p>' +
-      '<textarea class="share-fallback__area" readonly></textarea>' +
-      '<div class="share-fallback__row">' +
-      '<button class="btn btn--primary" type="button" data-share="copy">Скопировать</button>' +
-      '<button class="btn btn--ghost" type="button" data-share="close">Закрыть</button>' +
-      '</div></div>';
+      '<div class="share-menu__card" role="dialog" aria-modal="true" aria-labelledby="shareMenuTitle">' +
+      '<h2 id="shareMenuTitle">Поделиться результатом</h2>' +
+      '<p class="share-menu__hint">Куда отправить?</p>' +
+      '<div class="share-menu__list"></div>' +
+      '<button class="btn btn--ghost" type="button" data-share="copy">Скопировать текст</button>' +
+      '<div class="share-menu__manual" hidden>' +
+      '<textarea class="share-menu__area" readonly></textarea>' +
+      '<p class="share-menu__hint">Площадка закрыла буфер обмена: выделите текст и скопируйте вручную.</p>' +
+      '</div>' +
+      '<button class="btn btn--plain" type="button" data-share="close">Закрыть</button>' +
+      '</div>';
     document.body.appendChild(wrap);
-    const area = wrap.querySelector('.share-fallback__area');
+    const area = wrap.querySelector('.share-menu__area');
+    const manual = wrap.querySelector('.share-menu__manual');
     wrap.addEventListener('click', async (event) => {
       const action = event.target.closest('[data-share]')?.dataset.share;
       if (action === 'copy') {
-        area.focus();
-        area.select();
-        if (await copyText(area.value)) ui.toast('Скопировано');
-        else ui.toast('Выделите текст и скопируйте вручную');
+        if (await copyText(area.value)) {
+          ui.toast('Скопировано');
+          wrap.hidden = true;
+        } else {
+          manual.hidden = false;
+          area.focus();
+          area.select();
+          ui.toast('Выделите текст и скопируйте вручную');
+        }
         return;
       }
       if (action === 'close' || event.target === wrap) {
@@ -543,12 +552,30 @@ function showShareFallback(text) {
         audio.play('click');
       }
     });
-    shareFallback = { wrap, area };
+    shareMenu = { wrap, area, manual, list: wrap.querySelector('.share-menu__list') };
   }
-  shareFallback.area.value = text;
-  shareFallback.wrap.hidden = false;
-  shareFallback.area.focus();
-  shareFallback.area.select();
+  shareMenu.area.value = payload.full;
+  shareMenu.list.innerHTML = '';
+  for (const target of shareTargets(payload)) {
+    const link = document.createElement('a');
+    link.className = 'share-menu__target';
+    link.href = target.href;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.dataset.share = target.id;
+    link.innerHTML =
+      `<i class="share-menu__dot share-menu__dot--${target.id}" aria-hidden="true"></i>` +
+      `<span>${target.label}</span>`;
+    // A sandboxed frame can swallow the popup: put the text in the buffer too,
+    // so the player still has something to paste when the tab does not open.
+    link.addEventListener('click', () => {
+      copyText(payload.full).catch(() => false);
+      shareMenu.wrap.hidden = true;
+    });
+    shareMenu.list.append(link);
+  }
+  shareMenu.manual.hidden = true;
+  shareMenu.wrap.hidden = false;
 }
 
 function finishLose() {
