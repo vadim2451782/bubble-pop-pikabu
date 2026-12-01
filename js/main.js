@@ -1177,7 +1177,7 @@ async function nextLevel() {
   const hasNext = Boolean(next && next.id <= store.unlocked);
   // Fullscreen between levels: the platform allows it in breaks only and
   // throttles it to one show per 120 seconds; we add a two-level rhythm.
-  if (hasNext && platform.enabled && !platformAdBusy && platform.fullscreenSupported) {
+  if (hasNext && platform.enabled && !store.hasRemoveAds && !platformAdBusy && platform.fullscreenSupported) {
     platformLevelsSinceAd += 1;
     if (platformLevelsSinceAd >= 2) {
       platformLevelsSinceAd = 0;
@@ -1909,7 +1909,7 @@ async function bootPlatform() {
   await restorePlatformPurchases();
   refreshStoreShop();
   // Entry banner: must run before the platform is told the game is ready.
-  const preloader = await platform.showPreloader();
+  const preloader = store.hasRemoveAds ? { rendered: false } : await platform.showPreloader();
   if (preloader.rendered) console.info('[pikabu] preloader shown');
   platform.markStarted();
   console.info('[pikabu] SDK ready, gameStarted() sent.');
