@@ -1790,6 +1790,32 @@ function onAction(action, data = {}) {
   }
 }
 
+/** Clipboard with an execCommand fallback for iframes (Pikabu). */
+async function copyText(text) {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch (error) {
+    /* permissions policy may block it inside an iframe */
+  }
+  try {
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.setAttribute('readonly', '');
+    area.style.position = 'fixed';
+    area.style.left = '-1000px';
+    area.style.opacity = '0';
+    document.body.appendChild(area);
+    area.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(area);
+    return ok;
+  } catch (error) {
+    return false;
+  }
+}
 /* ------------------------------------------------------------------- boot */
 
 document.getElementById('btnPause').addEventListener('click', pauseGame);
@@ -1802,12 +1828,20 @@ document.getElementById('dailyGift')?.addEventListener('click', claimDailyFromMe
 document.getElementById('copyClientId')?.addEventListener('click', async () => {
   const value = clientId();
   if (!value) return;
-  try {
-    await navigator.clipboard.writeText(value);
+  if (await copyText(value)) {
     ui.toast('ID скопирован');
-  } catch {
-    ui.toast('Не удалось скопировать');
+    return;
   }
+  // In an iframe the clipboard API can be blocked: fall back to manual copy.
+  const node = document.getElementById('clientId');
+  if (node) {
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+  }
+  ui.toast('Скопируйте ID вручную (Ctrl+C)');
 });
 document.getElementById('btnCancelBooster').addEventListener('click', () => {
   // The cross only hides the hint bar (it covers the top row). The booster
@@ -1908,6 +1942,7 @@ async function bootPlatform() {
   // Platform store (Pikabu): prices and pending purchases come from the SDK.
   await iap.init();
   await restorePlatformPurchases();
+  applyClaimedPurchases(await iap.claim());
   refreshStoreShop();
   // Entry banner: must run before the platform is told the game is ready.
   const preloader = store.hasRemoveAds ? { rendered: false } : await platform.showPreloader();

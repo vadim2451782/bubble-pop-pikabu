@@ -629,10 +629,13 @@ export class Iap {
   }
 
   /** Purchases the server recorded for this device but the app has not applied. */
-  async claim() {    if (this.mode !== 'web' || !this.ready) return [];
+  async claim() {    if (!this.ready) return [];
+    const claimBase =
+      this.mode === 'web' ? this.lastBase || this.payApi : this.mode === 'pikabu' ? pikabuApiBase() : '';
+    if (!claimBase) return [];
     try {
       const data = await fetchJson(
-        `${this.lastBase || this.payApi}/api/claim`,
+        `${claimBase}/api/claim`,
         {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
