@@ -84,6 +84,8 @@ export class UI {
       toggleSound: $('toggleSound'),
       toggleMusic: $('toggleMusic'),
       toggleMotion: $('toggleMotion'),
+      toggleFullscreen: $('toggleFullscreen'),
+      fullscreenRow: $('fullscreenRow'),
       statLevels: $('statLevels'),
       statStars: $('statStars'),
       statStreak: $('statStreak'),
@@ -780,15 +782,24 @@ export class UI {
   /* ------------------------------------------------------------ settings */
 
   applySettings() {
-    const { sound, music, reducedMotion } = this.store.settings;
+    const { sound, music, reducedMotion, autoFullscreen } = this.store.settings;
     this.el.toggleSound.setAttribute('aria-checked', String(sound));
     this.el.toggleMusic.setAttribute('aria-checked', String(music));
     if (this.el.toggleMotion) this.el.toggleMotion.setAttribute('aria-checked', String(reducedMotion));
+    if (this.el.toggleFullscreen) {
+      this.el.toggleFullscreen.setAttribute('aria-checked', String(autoFullscreen !== false));
+    }
     document.body.classList.toggle('reduce-motion', Boolean(reducedMotion));
     this.setIcon(this.el.hudSound, sound ? '#i-sound' : '#i-sound-off');
     this.setIcon(this.el.hudMusic, music ? '#i-music' : '#i-music-off');
     this.el.hudSound.classList.toggle('is-off', !sound);
     this.el.hudMusic.classList.toggle('is-off', !music);
+  }
+
+  /** The fullscreen row exists only where the browser lets the game use it. */
+  setFullscreenAvailable(available) {
+    if (this.el.fullscreenRow) this.el.fullscreenRow.hidden = !available;
+    this.applySettings();
   }
 
   setIcon(button, href) {

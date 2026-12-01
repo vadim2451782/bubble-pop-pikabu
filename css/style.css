@@ -3074,3 +3074,77 @@ body.has-banner .app {
   font-size: 11px;
   color: rgba(207, 226, 255, 0.65);
 }
+
+/* Manual-copy fallback behind "Поделиться" --------------------------------
+   The Pikabu frame can forbid both the share sheet and the clipboard: the text
+   is then shown already selected so the system copy still works. */
+
+.share-fallback {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background:
+    radial-gradient(100% 60% at 50% 0%, rgba(70, 140, 255, 0.18), transparent 60%),
+    rgba(2, 7, 22, 0.72);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+}
+
+.share-fallback[hidden] {
+  display: none;
+}
+
+.share-fallback__card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(420px, 100%);
+  padding: 20px 18px;
+  border: 1px solid rgba(140, 200, 255, 0.25);
+  border-radius: 22px;
+  background: linear-gradient(180deg, rgba(20, 52, 122, 0.96), rgba(9, 26, 66, 0.99));
+  box-shadow: 0 24px 60px rgba(1, 6, 20, 0.55);
+  color: #eaf4ff;
+}
+
+.share-fallback__card h2 {
+  margin: 0;
+  font-size: 20px;
+  line-height: 1.2;
+  text-align: center;
+}
+
+.share-fallback__hint {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.4;
+  text-align: center;
+  opacity: 0.8;
+}
+
+.share-fallback__area {
+  width: 100%;
+  min-height: 96px;
+  padding: 10px 12px;
+  border: 1px solid rgba(140, 200, 255, 0.35);
+  border-radius: 14px;
+  background: rgba(4, 14, 40, 0.9);
+  color: #eaf4ff;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.4;
+  resize: none;
+}
+
+.share-fallback__row {
+  display: flex;
+  gap: 10px;
+}
+
+.share-fallback__row .btn {
+  flex: 1 1 0;
+}

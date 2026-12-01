@@ -9,6 +9,7 @@ import { Game } from './game.js';
 import { Renderer } from './renderer.js';
 import { Store } from './storage.js';
 import { AudioEngine } from './audio.js';
+import * as fullscreen from './fullscreen.js';
 import { UI } from './ui.js';
 import { platform } from './platform.js';
 import { ads } from './ads.js';
@@ -147,6 +148,8 @@ function queueResize() {
  */
 const DEMO_ADS = window.__DEMO_ADS__ === true;
 let demoBannerEl = null;
+/** Lazily built overlay for the manual-copy fallback behind "Поделиться". */
+let shareFallback = null;
 
 function setDemoAdStrip(visible, reserve = true) {
   if (!DEMO_ADS) return;
@@ -220,7 +223,13 @@ function hideGameBanner() {
 /* ------------------------------------------------------------------ audio */
 
 function unlockAudio() {
-  if (audio.unlocked) return;
+  // A phone parks the audio context when the app goes to the background (iOS
+  // reports `interrupted`, Android `suspended`). Only a fresh gesture brings it
+  // back, so every tap gets a chance instead of the one-shot `unlocked` flag.
+  if (audio.unlocked) {
+    if (!audio.isRunning()) audio.resume().catch(() => false);
+    return;
+  }
   audio.unlock().catch(() => {});
 }
 
@@ -465,7 +474,7 @@ function finishWin() {
   }
 }
 
-/** Native share sheet, with a clipboard fallback for browsers without one. */
+/** Native share sheet, then the clipboard, then a manual-copy screen. */
 async function shareWin() {
   if (!game) return;
   const stars = Math.max(1, game.stars || 1);
@@ -482,17 +491,64 @@ async function shareWin() {
       console.warn('[share] native sheet failed, falling back:', error);
     }
   }
-  try {
-    if (navigator.share) {
+  if (navigator.share) {
+    try {
       await navigator.share({ title, text });
       return;
+    } catch (error) {
+      // AbortError means the player closed the sheet — that is not a failure.
+      if (error?.name === 'AbortError') return;
+      // Otherwise the frame policy (Pikabu) forbade the sheet: keep going,
+      // the text still has to reach the player somehow.
     }
-    await navigator.clipboard.writeText(text);
-    ui.toast('Результат скопирован — вставьте в чат');
-  } catch (error) {
-    if (error?.name === 'AbortError') return;
-    ui.toast('Не удалось поделиться');
   }
+  if (await copyText(text)) {
+    ui.toast('Результат скопирован — вставьте в чат');
+    return;
+  }
+  showShareFallback(text);
+}
+
+/**
+ * Last resort for a frame that forbids both the share sheet and the clipboard:
+ * the text is shown already selected, so the system copy still works.
+ */
+function showShareFallback(text) {
+  if (!shareFallback) {
+    const wrap = document.createElement('div');
+    wrap.className = 'share-fallback';
+    wrap.hidden = true;
+    wrap.innerHTML =
+      '<div class="share-fallback__card" role="dialog" aria-modal="true" aria-labelledby="shareFallbackTitle">' +
+      '<h2 id="shareFallbackTitle">Поделиться результатом</h2>' +
+      '<p class="share-fallback__hint">Скопируйте текст и вставьте его в чат или соцсеть.</p>' +
+      '<textarea class="share-fallback__area" readonly></textarea>' +
+      '<div class="share-fallback__row">' +
+      '<button class="btn btn--primary" type="button" data-share="copy">Скопировать</button>' +
+      '<button class="btn btn--ghost" type="button" data-share="close">Закрыть</button>' +
+      '</div></div>';
+    document.body.appendChild(wrap);
+    const area = wrap.querySelector('.share-fallback__area');
+    wrap.addEventListener('click', async (event) => {
+      const action = event.target.closest('[data-share]')?.dataset.share;
+      if (action === 'copy') {
+        area.focus();
+        area.select();
+        if (await copyText(area.value)) ui.toast('Скопировано');
+        else ui.toast('Выделите текст и скопируйте вручную');
+        return;
+      }
+      if (action === 'close' || event.target === wrap) {
+        wrap.hidden = true;
+        audio.play('click');
+      }
+    });
+    shareFallback = { wrap, area };
+  }
+  shareFallback.area.value = text;
+  shareFallback.wrap.hidden = false;
+  shareFallback.area.focus();
+  shareFallback.area.select();
 }
 
 function finishLose() {
@@ -1881,8 +1937,66 @@ document.addEventListener('visibilitychange', () => {
     platform.flush();
     return;
   }
-  if (audio.unlocked) audio.resumeAll();
+  // The browser parked the audio context while the app was in the background.
+  // A resume without a gesture may be refused (iOS): the next tap finishes the
+  // job through unlockAudio(), which runs on every pointerdown.
+  if (audio.unlocked) audio.resume().catch(() => false);
 });
+
+// Back/forward cache: the page is restored with the audio context parked.
+window.addEventListener('pageshow', (event) => {
+  if (event.persisted && audio.unlocked) audio.resume().catch(() => false);
+});
+
+/* ------------------------------------------------------------- fullscreen */
+
+let autoFullscreenTried = false;
+
+/**
+ * A phone gets the platform player in a small landscape window, where the board
+ * collapses into a narrow strip; a desktop browser already has the room. The
+ * Pikabu frame is treated as mobile even when the pointer is emulated.
+ */
+function needsFullscreen() {
+  const coarse = window.matchMedia?.('(pointer: coarse)')?.matches === true;
+  const framed = (() => {
+    try {
+      return window.self !== window.top;
+    } catch (error) {
+      return true;
+    }
+  })();
+  return coarse || framed;
+}
+
+function syncFullscreenUi() {
+  ui.setFullscreenAvailable(fullscreen.supported());
+}
+
+/** First gesture only: the API requires one and asking twice is rude. */
+function maybeAutoFullscreen() {
+  if (autoFullscreenTried) return;
+  autoFullscreenTried = true;
+  if (!store.settings.autoFullscreen) return;
+  if (fullscreen.active() || !fullscreen.supported()) return;
+  if (!needsFullscreen()) return;
+  fullscreen.enter().then(syncFullscreenUi);
+}
+
+/** Any tap may be the gesture the browser wants before it lets sound through. */
+document.addEventListener('pointerdown', unlockAudio, { capture: true, passive: true });
+document.addEventListener('pointerdown', maybeAutoFullscreen, { capture: true, passive: true });
+document.getElementById('toggleFullscreen')?.addEventListener('click', () => {
+  const next = !store.settings.autoFullscreen;
+  store.setSettings({ autoFullscreen: next });
+  ui.applySettings();
+  unlockAudio();
+  audio.play('click');
+  autoFullscreenTried = true;
+  const action = next ? fullscreen.enter() : fullscreen.exit();
+  action.then(syncFullscreenUi);
+});
+fullscreen.onChange(syncFullscreenUi);
 
 /* PWA ---------------------------------------------------------------- */
 
@@ -1925,6 +2039,10 @@ window.addEventListener('beforeinstallprompt', (event) => {
 });
 
 startLoop();
+
+// The fullscreen row in the settings stays hidden wherever the API is refused
+// (desktop Chrome without the permission, an iframe without allow="fullscreen").
+syncFullscreenUi();
 
 /* Platform boot (Pikabu Games) ---------------------------------------- */
 
@@ -2204,6 +2322,10 @@ if (QA || !platform.enabled) window.__bubblePop = {
   /** QA only: canvas renderer, for visual checks. */
   get renderer() {
     return renderer;
+  },
+  /** QA only: audio engine, for the background-resume checks. */
+  get audio() {
+    return audio;
   },
   get paused() {
     return paused;

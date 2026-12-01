@@ -189,16 +189,44 @@ export class AudioEngine {
     }
   }
 
+  /** True when the browser lets sound through right now. */
+  isRunning() {
+    return Boolean(this.ctx) && this.ctx.state === 'running';
+  }
+
+  /**
+   * Bring sound back after an ad, a call or the tab being in the background.
+   *
+   * Mobile browsers park the context in `suspended` (Android) or `interrupted`
+   * (iOS) and may refuse to resume without a fresh user gesture, so the promise
+   * resolves to true only when the context is really running again: the caller
+   * retries on the next tap otherwise.
+   */
+  async resume() {
+    if (!this.ctx) return false;
+    if (this.ctx.state !== 'running') {
+      try {
+        await this.ctx.resume();
+      } catch (error) {
+        return false;
+      }
+    }
+    if (this.ctx.state !== 'running') return false;
+    if (this.settings.music) this.startMusic();
+    return true;
+  }
+
   /** Bring sound back afterwards, honouring the player's settings. */
   resumeAll() {
-    if (!this.ctx) return;
-    if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
-    if (this.settings.music) this.startMusic();
+    this.resume().catch(() => false);
   }
 
   startMusic() {
     if (!this.ctx || !this.settings.music) return;
     if (this.musicTimer) return;
+    // A timer on a parked context would spin forever and never make a sound:
+    // resume() starts the loop once the browser really allows audio again.
+    if (this.ctx.state !== 'running') return;
     this.nextNoteTime = this.ctx.currentTime + 0.2;
     this.musicStep = 0;
     this.musicTimer = setInterval(() => this.scheduleMusic(), 220);
@@ -214,7 +242,7 @@ export class AudioEngine {
 
   scheduleMusic() {
     if (!this.ctx || !this.settings.music) return;
-    if (this.ctx.state === 'suspended') return;
+    if (this.ctx.state !== 'running') return;
     const chords = [
       [57, 60, 64, 69],
       [53, 57, 60, 65],

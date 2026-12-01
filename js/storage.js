@@ -40,7 +40,7 @@ export function createDefaultState() {
     unlocked: 1,
     currentLevel: 1,
     levels: {},
-    settings: { sound: true, music: true, hintDismissed: false, reducedMotion: false },
+    settings: { sound: true, music: true, hintDismissed: false, reducedMotion: false, autoFullscreen: true },
     /** Non-consumable purchases: removeAds disables banner and interstitials. */
     entitlements: { removeAds: false },
     /** Processed purchase ids, so a repeated callback never pays twice. */
@@ -140,6 +140,7 @@ export class Store {
       state.settings.music = parsed.settings.music !== false;
       state.settings.hintDismissed = parsed.settings.hintDismissed === true;
       state.settings.reducedMotion = parsed.settings.reducedMotion === true;
+      state.settings.autoFullscreen = parsed.settings.autoFullscreen !== false;
     }
 
     state.entitlements.removeAds = parsed.entitlements?.removeAds === true;
