@@ -22,6 +22,7 @@
  */
 
 import { COIN_PACKS, REMOVE_ADS_PRODUCT } from './config.js';
+import { platform } from './platform.js';
 
 const POLL_INTERVAL = 2000;
 /**
@@ -115,7 +116,7 @@ export class Iap {
   } = {}) {
     this.payApi = payApi;
     this.fallbackPayApi = fallbackPayApi;
-    this.mode = payApi ? 'web' : store ? 'native' : 'none';
+    this.mode = payApi ? 'web' : runtime().__PIKABU__ === true ? 'pikabu' : store ? 'native' : 'none';
     this.pollInterval = pollInterval;
     this.pollTimeout = pollTimeout;
     this.busyTimeout = busyTimeout;
@@ -140,7 +141,7 @@ export class Iap {
   }
 
   get enabled() {
-    return this.mode === 'web' || this.mode === 'native';
+    return this.mode === 'web' || this.mode === 'native' || this.mode === 'pikabu';
   }
 
   get bridge() {
@@ -163,7 +164,7 @@ export class Iap {
       return Promise.resolve(this);
     }
     if (!this.initPromise) {
-      this.initPromise = (this.mode === 'web' ? this.initWeb() : this.initNative()).finally(() => {
+      this.initPromise = (this.mode === 'web' ? this.initWeb() : this.mode === 'pikabu' ? this.initPikabu() : this.initNative()).finally(() => {
         this.initPromise = null;
       });
     }
@@ -226,9 +227,46 @@ export class Iap {
     return this;
   }
 
+  /** Platform store (Pikabu): ready once the SDK exposes the store API. */
+  async initPikabu() {
+    if (!platform.ready || !platform.purchasesSupported) {
+      this.unavailableReason = platform.ready ? 'STORE_NOT_SUPPORTED' : 'SDK_NOT_READY';
+      return this;
+    }
+    this.ready = true;
+    this.unavailableReason = null;
+    await this.loadPrices();
+    return this;
+  }
+
+  /** Purchase through the platform payment sheet (Pikabu). */
+  async buyPikabu(productId) {
+    const result = await platform.purchase(productId, JSON.stringify({ source: 'shop' }));
+    if (!result?.success) {
+      const code = result?.reason || 'ERROR';
+      return { ok: false, productId, reason: code === 'USER_CANCELLED' ? 'CANCELLED' : 'ERROR', detail: code };
+    }
+    const purchase = result.purchase || {};
+    return {
+      ok: true,
+      productId,
+      purchaseId: purchase.purchaseId || '',
+      purchase,
+      isConsumable: purchase.isConsumable === true,
+    };
+  }
+
   /** Real store prices for the shop; falls back to the constants on error. */
   async loadPrices() {
     if (!this.ready || this.mode === 'web') return this.prices;
+    if (this.mode === 'pikabu') {
+      for (const product of await platform.getProducts()) {
+        if (!product?.id) continue;
+        if (product.formattedPrice) this.prices.set(product.id, product.formattedPrice);
+        else if (product.price) this.prices.set(product.id, `${Math.round(product.price / 100)} ₽`);
+      }
+      return this.prices;
+    }
     try {
       const result = await this.bridge.getProducts({ ids: this.productIds });
       for (const product of result?.products || []) {
@@ -267,6 +305,7 @@ export class Iap {
     this.busy = true;
     this.busySince = Date.now();
     try {
+      if (this.mode === 'pikabu') return await this.buyPikabu(productId);
       if (this.mode === 'web') return await this.buyOnWeb(productId, hooks);
       return await this.buyNative(productId);
     } catch (error) {
@@ -571,6 +610,14 @@ export class Iap {
   /** Non-consumables bought earlier (for "restore purchases"). */
   async restore() {
     if (!this.ready || this.mode === 'web') return [];
+    if (this.mode === 'pikabu') {
+      const purchases = await platform.getPurchases();
+      return purchases.map((item) => ({
+        productId: item.productId,
+        purchaseId: item.purchaseId,
+        isConsumable: item.isConsumable === true,
+      }));
+    }
     try {
       const result = await this.bridge.restore();
       return Array.isArray(result?.purchases) ? result.purchases : [];

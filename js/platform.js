@@ -176,6 +176,57 @@ export class Platform {
     return this.showAd(this.fullscreen);
   }
 
+  /* --------------------------------------------------------------- store */
+
+  get storeApi() {
+    return this.ready ? this.sdk?.store || null : null;
+  }
+
+  get purchasesSupported() {
+    return Boolean(this.storeApi && typeof this.storeApi.purchase === 'function');
+  }
+
+  async getProducts() {
+    const store = this.storeApi;
+    if (!store?.getProducts) return [];
+    const products = await withTimeout(store.getProducts(), CALL_TIMEOUT, []);
+    return Array.isArray(products) ? products : [];
+  }
+
+  /**
+   * Opens the platform payment sheet. Returns
+   * { success, purchase, reason } and never throws.
+   */
+  async purchase(productId, developerPayload = '') {
+    const store = this.storeApi;
+    if (!store?.purchase) return { success: false, reason: 'NOT_SUPPORTED' };
+    try {
+      const result = await withTimeout(
+        store.purchase({ productId, developerPayload }),
+        180000,
+        { success: false, reason: 'TIMEOUT' },
+      );
+      return result && typeof result === 'object' ? result : { success: false, reason: 'UNKNOWN' };
+    } catch (error) {
+      console.warn('[pikabu] purchase failed:', error);
+      return { success: false, reason: 'EXCEPTION' };
+    }
+  }
+
+  async getPurchases() {
+    const store = this.storeApi;
+    if (!store?.getPurchases) return [];
+    const purchases = await withTimeout(store.getPurchases(), CALL_TIMEOUT, []);
+    return Array.isArray(purchases) ? purchases : [];
+  }
+
+  async consumePurchase(purchaseId) {
+    const store = this.storeApi;
+    if (!store?.consumePurchase) return false;
+    const result = await withTimeout(store.consumePurchase(purchaseId), CALL_TIMEOUT, { success: false });
+    return result?.success === true;
+  }
+
   /* --------------------------------------------------------------- cloud */
 
   readSave() {

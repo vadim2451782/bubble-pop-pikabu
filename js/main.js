@@ -838,7 +838,7 @@ async function refreshStoreShop() {
     setDemoAdStrip(true);
     return;
   }
-  if (!window.__STORE__) return;
+  if (!window.__STORE__ && !platform.enabled) return;
   if (!iap.ready) {
     // The player can open the shop before the first health check finishes (or
     // after a failed one). Retry once so the packs are there from the first visit.
@@ -1029,6 +1029,18 @@ async function runPurchase(productId, onSuccess) {
     ui.toast('Платёж ещё обрабатывается — дождитесь результата');
     return;
   }
+  // Platform payments (Pikabu) open the platform sheet; no bank page, no polling.
+  if (iap.mode === 'pikabu') {
+    ui.setShopBusy(true);
+    const result = await iap.buy(productId);
+    ui.setShopBusy(false);
+    if (!result.ok) {
+      ui.toast(result.reason === 'CANCELLED' ? 'Покупка отменена' : 'Не удалось совершить покупку');
+      return;
+    }
+    onSuccess(result);
+    return;
+  }
   ui.setShopBusy(true);
   ui.setShopStatus(PURCHASE_STATUS.opening);
   const slowWarmup = setTimeout(() => ui.setShopStatus(PURCHASE_STATUS.slow), 5000);
@@ -1055,6 +1067,33 @@ async function runPurchase(productId, onSuccess) {
   ui.toast(purchaseFailureMessage(result));
 }
 
+/** Grants purchases the platform kept after an interrupted payment. */
+async function restorePlatformPurchases() {
+  if (!platform.enabled || !iap.ready) return;
+  const purchases = await iap.restore();
+  if (!purchases.length) return;
+  let granted = false;
+  for (const item of purchases) {
+    const pack = COIN_PACKS.find((pack) => pack.id === item.productId);
+    if (pack) {
+      if (store.grantPurchase(item.productId, item.purchaseId)) {
+        store.addCoins(pack.coins);
+        granted = true;
+      }
+    } else if (item.productId === REMOVE_ADS_PRODUCT.id) {
+      if (store.grantPurchase(item.productId, item.purchaseId)) {
+        ads.setRemoveAds(true);
+        granted = true;
+      }
+    }
+    // A consumable leaves the platform list only after we confirm it.
+    if (item.isConsumable) await platform.consumePurchase(item.purchaseId);
+  }
+  if (!granted) return;
+  ui.setCoins(store.coins);
+  ui.renderAll();
+  ui.toast('Покупка начислена');
+}
 async function buyCoinsPack(productId) {
   const pack = COIN_PACKS.find((item) => item.id === productId);
   if (!pack) return;
@@ -1072,6 +1111,8 @@ async function buyCoinsPack(productId) {
     ui.renderMenu();
     refreshStoreShop();
     ui.toast(`+${pack.coins} монет`);
+    // A consumable must leave the platform purchase list after we granted it.
+    if (result.isConsumable) platform.consumePurchase(result.purchaseId);
   });
 }
 
@@ -1863,6 +1904,10 @@ async function bootPlatform() {
     ui.toast('Прогресс загружен из облака', 2600);
   }
   await refreshAds();
+  // Platform store (Pikabu): prices and pending purchases come from the SDK.
+  await iap.init();
+  await restorePlatformPurchases();
+  refreshStoreShop();
   // Entry banner: must run before the platform is told the game is ready.
   const preloader = await platform.showPreloader();
   if (preloader.rendered) console.info('[pikabu] preloader shown');
