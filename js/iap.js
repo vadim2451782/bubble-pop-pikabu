@@ -64,6 +64,11 @@ function payApiBase() {
   return String(runtime().__PAY_API__ || '').replace(/\/+$/, '');
 }
 
+/** Backend that verifies Pikabu purchase signatures. */
+function pikabuApiBase() {
+  return String(runtime().__PIKABU_API__ || '').replace(/\/+$/, '');
+}
+
 /** fetch + JSON with an abort timeout: one dead request must not freeze the shop. */
 async function fetchJson(url, options = {}, timeoutMs = STATUS_TIMEOUT) {
   const controller = new AbortController();
@@ -247,13 +252,48 @@ export class Iap {
       return { ok: false, productId, reason: code === 'USER_CANCELLED' ? 'CANCELLED' : 'ERROR', detail: code };
     }
     const purchase = result.purchase || {};
+    const verified = await this.verifyPikabu(purchase);
+    if (!verified.ok) {
+      return { ok: false, productId, reason: 'VERIFY_FAILED', detail: verified.error };
+    }
     return {
       ok: true,
       productId,
       purchaseId: purchase.purchaseId || '',
       purchase,
       isConsumable: purchase.isConsumable === true,
+      verified: verified.data || null,
     };
+  }
+
+  /**
+   * Asks the backend to check the JWT signature of a Pikabu purchase.
+   * Without a valid signature the product is not granted.
+   */
+  async verifyPikabu(purchase) {
+    const base = pikabuApiBase();
+    if (!base) return { ok: false, error: 'NO_BACKEND' };
+    let signedData = '';
+    try {
+      signedData = await purchase.getSignedData();
+    } catch (error) {
+      return { ok: false, error: 'NO_SIGNED_DATA' };
+    }
+    try {
+      const data = await fetchJson(
+        `${base}/api/pikabu-purchase`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ signedData }),
+        },
+        this.statusTimeout,
+      );
+      return data?.ok === true ? { ok: true, data } : { ok: false, error: data?.error || 'REJECTED' };
+    } catch (error) {
+      console.warn('[iap] pikabu verification failed:', error?.name || error);
+      return { ok: false, error: 'NETWORK' };
+    }
   }
 
   /** Real store prices for the shop; falls back to the constants on error. */
@@ -612,11 +652,20 @@ export class Iap {
     if (!this.ready || this.mode === 'web') return [];
     if (this.mode === 'pikabu') {
       const purchases = await platform.getPurchases();
-      return purchases.map((item) => ({
-        productId: item.productId,
-        purchaseId: item.purchaseId,
-        isConsumable: item.isConsumable === true,
-      }));
+      const verified = [];
+      for (const item of purchases) {
+        const check = await this.verifyPikabu(item);
+        if (!check.ok) {
+          console.warn('[iap] pending purchase not verified:', item.productId, check.error);
+          continue;
+        }
+        verified.push({
+          productId: item.productId,
+          purchaseId: item.purchaseId,
+          isConsumable: item.isConsumable === true,
+        });
+      }
+      return verified;
     }
     try {
       const result = await this.bridge.restore();

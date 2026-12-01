@@ -1035,7 +1035,8 @@ async function runPurchase(productId, onSuccess) {
     const result = await iap.buy(productId);
     ui.setShopBusy(false);
     if (!result.ok) {
-      ui.toast(result.reason === 'CANCELLED' ? 'Покупка отменена' : 'Не удалось совершить покупку');
+      if (result.reason === 'VERIFY_FAILED') ui.toast('Не удалось подтвердить покупку');
+      else ui.toast(result.reason === 'CANCELLED' ? 'Покупка отменена' : 'Не удалось совершить покупку');
       return;
     }
     onSuccess(result);
