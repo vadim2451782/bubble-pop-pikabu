@@ -1,4 +1,4 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="ru">
 <head>
   <meta charset="utf-8" />
@@ -129,6 +129,9 @@
             <span class="js-coins">0</span>
           </div>
           <div class="meta-top__actions">
+            <button class="icon-btn" id="btnRating" data-action="rating" type="button" aria-label="Рейтинг игроков" hidden>
+              <svg class="icon"><use href="#i-trophy"></use></svg>
+            </button>
             <button class="icon-btn icon-btn--gift" id="dailyGift" type="button" aria-label="Ежедневный подарок">
               <svg class="icon"><use href="#i-gift"></use></svg>
               <i class="badge badge--dot" id="dailyGiftBadge" hidden>!</i>
@@ -202,6 +205,22 @@
         <button class="btn btn--gold btn--sm quest-claim-all" id="btnClaimAll" data-action="claimAll" type="button" hidden>Забрать всё</button>
         <div class="quest-list" id="questList"></div>
         <p class="screen-note">Задания обновляются каждый день в полночь. Награда — монеты на бустеры и темы.</p>
+      </section>
+
+      <section class="screen screen--meta" data-screen="rating">
+        <header class="meta-head">
+          <button class="icon-btn" data-action="ratingBack" type="button" aria-label="Назад">
+            <svg class="icon"><use href="#i-back"></use></svg>
+          </button>
+          <h2>Рейтинг</h2>
+          <button class="btn btn--ghost btn--sm" data-action="ratingRefresh" type="button">Обновить</button>
+        </header>
+        <p class="rating-me" id="ratingMe" hidden></p>
+        <div class="rating-list" id="ratingList"></div>
+        <p class="screen-note" id="ratingNote">Сумма очков за все пройденные уровни.</p>
+        <button class="btn btn--gold btn--sm" data-action="ratingLogin" id="btnRatingLogin" type="button" hidden>
+          Войти в Пикабу
+        </button>
       </section>
 
       <section class="screen screen--meta" data-screen="levels">

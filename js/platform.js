@@ -176,6 +176,46 @@ export class Platform {
     return this.showAd(this.fullscreen);
   }
 
+  /* --------------------------------------------------------------- player */
+
+  get player() {
+    return this.ready ? this.sdk?.player || null : null;
+  }
+
+  get playerId() {
+    return this.player?.id || null;
+  }
+
+  get playerName() {
+    return String(this.player?.name || '');
+  }
+
+  get playerAuthorized() {
+    return this.player?.isAuthorized === true;
+  }
+
+  /**
+   * The JWT the backend verifies (HS256, the game secret). It proves who the
+   * player is — it does not prove that a reported score is honest.
+   */
+  async signedPlayer() {
+    const player = this.player;
+    if (!player?.getSignedData) return null;
+    return (await withTimeout(player.getSignedData(), CALL_TIMEOUT, null)) || null;
+  }
+
+  /** Opens the platform login window; resolves when the player closes it. */
+  async openAuthDialog() {
+    if (!this.ready || !this.sdk?.auth?.openAuthDialog) return false;
+    try {
+      await withTimeout(this.sdk.auth.openAuthDialog(), 300000, null);
+      return this.playerAuthorized;
+    } catch (error) {
+      console.warn('[pikabu] auth dialog failed:', error);
+      return false;
+    }
+  }
+
   /* --------------------------------------------------------------- store */
 
   get storeApi() {

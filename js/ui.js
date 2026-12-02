@@ -6,6 +6,10 @@ import { ADS_COIN_PACK, BOOSTER_ORDER, BOOSTERS, BUNDLES, COLORS, DAILY_REWARDS,
 import { LEVELS, LEVELS_PER_WORLD, WORLDS, colorsForLevel } from './levels.js';
 
 const $ = (id) => document.getElementById(id);
+/** Player names come from the platform: never trust them as markup. */
+const escapeHtml = (value) =>
+  String(value ?? '').replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+const scoreLabel = (value) => Number(value || 0).toLocaleString('ru-RU');
 const starsMarkup = () => `
   <svg class="icon star"><use href="#i-star"></use></svg>
   <svg class="icon star"><use href="#i-star"></use></svg>
@@ -57,6 +61,11 @@ export class UI {
       questsBadge: $('questsBadge'),
       questDailySub: $('questDailySub'),
       questList: $('questList'),
+      ratingList: $('ratingList'),
+      ratingMe: $('ratingMe'),
+      ratingNote: $('ratingNote'),
+      btnRating: $('btnRating'),
+      btnRatingLogin: $('btnRatingLogin'),
       btnClaimDaily: $('btnClaimDaily'),
       btnClaimAll: $('btnClaimAll'),
       dailyGift: $('dailyGift'),
@@ -777,6 +786,71 @@ export class UI {
       this.syncHud(game);
     }
     this.showScreen('pause');
+  }
+
+  /* -------------------------------------------------------------- rating */
+
+  /**
+   * The entry in the menu exists only when the platform backend answered: a
+   * broken table looks worse than no table at all.
+   */
+  setRatingAvailable(available) {
+    if (this.el.btnRating) this.el.btnRating.hidden = !available;
+  }
+
+  /**
+   * The leaderboard screen. Rows come from the platform backend; `me` is the
+   * current player id, so their own row is highlighted. Names are platform
+   * input, so they are escaped, never inserted as markup.
+   */
+  renderRating({
+    rows = [],
+    rank = null,
+    me = '',
+    total = 0,
+    loading = false,
+    error = '',
+    available = true,
+    authorized = true,
+  } = {}) {
+    if (!this.el.ratingList) return;
+    if (this.el.btnRatingLogin) this.el.btnRatingLogin.hidden = !available || authorized;
+
+    if (this.el.ratingMe) {
+      this.el.ratingMe.hidden = loading || !rank;
+      this.el.ratingMe.textContent = rank ? `Ваше место: ${rank} · ${scoreLabel(total)} очков` : '';
+    }
+
+    if (this.el.ratingNote) {
+      this.el.ratingNote.textContent = !available
+        ? 'Рейтинг работает в сборке на Пикабу Играх.'
+        : authorized
+          ? 'Сумма очков за все пройденные уровни.'
+          : 'Войдите в Пикабу, чтобы ваше имя появилось в рейтинге.';
+    }
+
+    if (loading) {
+      this.el.ratingList.innerHTML = '<p class="rating-empty">Загружаем рейтинг…</p>';
+      return;
+    }
+    if (error) {
+      this.el.ratingList.innerHTML = `<p class="rating-empty">${escapeHtml(error)}</p>`;
+      return;
+    }
+    if (!rows.length) {
+      this.el.ratingList.innerHTML = '<p class="rating-empty">Пока никто не играл — займите первое место.</p>';
+      return;
+    }
+    this.el.ratingList.innerHTML = rows
+      .map(
+        (row, index) => `
+        <div class="rating-row${row.id === me ? ' is-me' : ''}">
+          <span class="rating-row__place">${index + 1}</span>
+          <span class="rating-row__name">${escapeHtml(row.name)}</span>
+          <span class="rating-row__total">${scoreLabel(row.total)}</span>
+        </div>`,
+      )
+      .join('');
   }
 
   /* ------------------------------------------------------------ settings */

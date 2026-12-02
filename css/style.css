@@ -1,4 +1,4 @@
-/* =========================================================================
+﻿/* =========================================================================
    Bubble Pop — mobile-first PWA styling
    ========================================================================= */
 
@@ -3194,8 +3194,77 @@ body.has-banner .app {
   resize: none;
 }
 
-@media (max-width: 380px) {
+@media (max-width: 460px) {
   .share-menu__list {
     grid-template-columns: 1fr;
   }
+}
+
+/* Leaderboard -------------------------------------------------------------
+   The Pikabu build reads the table from the platform backend; names are
+   escaped in ui.js, the rows are plain text. */
+
+.rating-me {
+  width: 100%;
+  max-width: 560px;
+  margin: 0 auto 10px;
+  padding: 10px 14px;
+  border: 1px solid rgba(140, 200, 255, 0.28);
+  border-radius: 16px;
+  background: rgba(8, 26, 70, 0.7);
+  font-size: 14px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.rating-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  max-width: 560px;
+  margin: 0 auto;
+  overflow-y: auto;
+}
+
+.rating-row {
+  display: grid;
+  grid-template-columns: 34px 1fr auto;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border: 1px solid rgba(120, 176, 255, 0.16);
+  border-radius: 14px;
+  background: rgba(6, 20, 56, 0.62);
+  font-size: 14px;
+}
+
+.rating-row.is-me {
+  border-color: rgba(255, 205, 88, 0.55);
+  background: rgba(48, 38, 12, 0.42);
+}
+
+.rating-row__place {
+  font-weight: 800;
+  text-align: center;
+  opacity: 0.75;
+}
+
+.rating-row__name {
+  overflow: hidden;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rating-row__total {
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+  color: #ffd777;
+}
+
+.rating-empty {
+  margin: 18px 0;
+  text-align: center;
+  opacity: 0.75;
 }

@@ -11,6 +11,7 @@ import { Store } from './storage.js';
 import { AudioEngine } from './audio.js';
 import * as fullscreen from './fullscreen.js';
 import { shareMessage, shareTargets } from './share.js';
+import * as ranks from './ranks.js';
 import { UI } from './ui.js';
 import { platform } from './platform.js';
 import { ads } from './ads.js';
@@ -151,6 +152,8 @@ const DEMO_ADS = window.__DEMO_ADS__ === true;
 let demoBannerEl = null;
 /** Lazily built overlay with the networks the result can be sent to. */
 let shareMenu = null;
+/** Last known leaderboard numbers, so the screen opens without a flash of zeros. */
+const ratingCache = { rows: [], rank: null, total: 0 };
 
 function setDemoAdStrip(visible, reserve = true) {
   if (!DEMO_ADS) return;
@@ -453,6 +456,7 @@ function finishWin() {
   ui.setCoins(store.coins);
   ui.renderAll();
   audio.play('win');
+  submitLevelScore(game);
   if (level.id >= MAX_LEVEL) {
     const totalStars = LEVELS.reduce((sum, item) => sum + store.getLevelRecord(item.id).stars, 0);
     ui.showComplete({ stars: totalStars, coins: store.coins });
@@ -473,6 +477,92 @@ function finishWin() {
   for (let i = 0; i < stars; i += 1) {
     setTimeout(() => audio.play('star'), 420 + i * 240);
   }
+}
+
+/* --------------------------------------------------------------- rating */
+
+/**
+ * Sends one finished level to the platform table. The backend verifies the
+ * signed player token; the game never blocks a win screen on this call.
+ */
+async function submitLevelScore(played) {
+  if (!played || !platform.ready || !ranks.enabled()) return;
+  const signedData = await platform.signedPlayer();
+  if (!signedData) return;
+  const result = await ranks.submitScore({
+    signedData,
+    level: played.level.id,
+    stars: Math.max(1, played.stars || 1),
+    score: played.score,
+  });
+  if (result?.ok && result.accepted) {
+    ratingCache.rank = result.rank ?? ratingCache.rank;
+    ratingCache.total = result.total ?? ratingCache.total;
+  }
+}
+
+/** The leaderboard screen: public table plus the player's own place. */
+let ratingProbed = false;
+
+/**
+ * The menu entry is unlocked only after the backend answers, so a build that
+ * is published before the cloud function shows no dead button.
+ */
+async function probeRating() {
+  if (!ranks.enabled()) return false;
+  const me = platform.playerId || '';
+  const data = await ranks.loadBoard(me);
+  ratingProbed = true;
+  if (!data?.ok) return false;
+  ratingCache.rows = Array.isArray(data.rows) ? data.rows : [];
+  ratingCache.rank = data.rank ?? null;
+  const mine = ratingCache.rows.find((row) => row.id === me);
+  if (mine) ratingCache.total = mine.total;
+  ui.setRatingAvailable(true);
+  return true;
+}
+
+async function openRating() {
+  ui.showScreen('rating');
+  await refreshRating();
+}
+
+async function refreshRating() {
+  const available = ranks.enabled();
+  const me = platform.playerId || '';
+  const authorized = platform.playerAuthorized;
+  if (!available) {
+    ui.renderRating({ available: false, authorized: true });
+    return;
+  }
+  ui.renderRating({ loading: true, me, authorized });
+  const data = await ranks.loadBoard(me);
+  if (!data?.ok) {
+    ui.renderRating({ error: 'Не удалось загрузить рейтинг. Попробуйте ещё раз.', me, authorized });
+    return;
+  }
+  ratingCache.rows = Array.isArray(data.rows) ? data.rows : [];
+  ratingCache.rank = data.rank ?? null;
+  const mine = ratingCache.rows.find((row) => row.id === me);
+  if (mine) ratingCache.total = mine.total;
+  ui.renderRating({
+    rows: ratingCache.rows,
+    rank: ratingCache.rank,
+    me,
+    total: ratingCache.total,
+    authorized,
+    available: true,
+  });
+}
+
+async function loginForRating() {
+  const ok = await platform.openAuthDialog();
+  if (!ok) {
+    ui.toast('Вход не выполнен');
+    return;
+  }
+  ui.toast('Вы вошли в Пикабу');
+  await refreshRating();
 }
 
 /** Native share sheet first (it lists the real apps), then our own network list. */
@@ -1745,6 +1835,20 @@ function onAction(action, data = {}) {
     case 'questsBack':
       returnToMenu();
       break;
+    case 'rating':
+      openRating();
+      break;
+    case 'ratingBack':
+      ui.showScreen('menu');
+      audio.play('click');
+      break;
+    case 'ratingRefresh':
+      audio.play('click');
+      refreshRating();
+      break;
+    case 'ratingLogin':
+      loginForRating();
+      break;
     case 'claimDaily':
       claimDaily();
       break;
@@ -2089,6 +2193,8 @@ async function bootPlatform() {
   await restorePlatformPurchases();
   applyClaimedPurchases(await iap.claim());
   refreshStoreShop();
+  // The rating appears only once the backend answers (see probeRating).
+  probeRating();
   // Entry banner: must run before the platform is told the game is ready.
   const preloader = store.hasRemoveAds ? { rendered: false } : await platform.showPreloader();
   if (preloader.rendered) console.info('[pikabu] preloader shown');
@@ -2354,6 +2460,8 @@ if (QA || !platform.enabled) window.__bubblePop = {
   get audio() {
     return audio;
   },
+  /** QA only: asks the rating backend whether the table is available. */
+  probeRating: () => probeRating(),
   get paused() {
     return paused;
   },
