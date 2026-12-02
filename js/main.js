@@ -262,6 +262,7 @@ function toggleMusic() {
 /* ------------------------------------------------------------------ level */
 
 function startLevel(id, { announce = true } = {}) {
+  markRatingHintSeen();
   ads.hideBanner();
   const level = getLevel(id);
   clearTimeout(resolveTimer);
@@ -503,6 +504,31 @@ async function submitLevelScore(played) {
 
 /** The leaderboard screen: public table plus the player's own place. */
 let ratingProbed = false;
+let ratingHintTimer = 0;
+
+/**
+ * One-time nudge towards the new rating. Shown only after the backend answered
+ * (otherwise the plate would point at a button that is not there) and only once
+ * per player: the flag lives in the save.
+ */
+function maybeShowRatingHint() {
+  if (store.settings.ratingHintShown || ratingHintTimer) return;
+  ratingHintTimer = setTimeout(() => {
+    ratingHintTimer = 0;
+    if (store.settings.ratingHintShown || ui.currentScreen !== 'menu') return;
+    if (!ui.showRatingHint()) return;
+    ratingHintTimer = setTimeout(markRatingHintSeen, 9000);
+  }, 450);
+}
+
+function markRatingHintSeen() {
+  if (ratingHintTimer) {
+    clearTimeout(ratingHintTimer);
+    ratingHintTimer = 0;
+  }
+  ui.hideRatingHint();
+  if (!store.settings.ratingHintShown) store.setSettings({ ratingHintShown: true });
+}
 
 /**
  * The menu entry is unlocked only after the backend answers, so a build that
@@ -519,6 +545,7 @@ async function probeRating() {
   const mine = ratingCache.rows.find((row) => row.id === me);
   if (mine) ratingCache.total = mine.total;
   ui.setRatingAvailable(true);
+  maybeShowRatingHint();
   return true;
 }
 
@@ -1836,6 +1863,7 @@ function onAction(action, data = {}) {
       returnToMenu();
       break;
     case 'rating':
+      markRatingHintSeen();
       openRating();
       break;
     case 'ratingBack':
@@ -2117,6 +2145,10 @@ function maybeAutoFullscreen() {
 /** Any tap may be the gesture the browser wants before it lets sound through. */
 document.addEventListener('pointerdown', unlockAudio, { capture: true, passive: true });
 document.addEventListener('pointerdown', maybeAutoFullscreen, { capture: true, passive: true });
+/** A tap anywhere means the nudge was seen: stop the pulse and drop the plate. */
+document.addEventListener('pointerdown', () => {
+  if (ui.ratingHintVisible) markRatingHintSeen();
+}, { capture: true, passive: true });
 document.getElementById('toggleFullscreen')?.addEventListener('click', () => {
   const next = !store.settings.autoFullscreen;
   store.setSettings({ autoFullscreen: next });

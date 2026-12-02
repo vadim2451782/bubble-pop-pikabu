@@ -40,7 +40,15 @@ export function createDefaultState() {
     unlocked: 1,
     currentLevel: 1,
     levels: {},
-    settings: { sound: true, music: true, hintDismissed: false, reducedMotion: false, autoFullscreen: true },
+    settings: {
+      sound: true,
+      music: true,
+      hintDismissed: false,
+      reducedMotion: false,
+      autoFullscreen: true,
+      /** The one-time nudge towards the rating has been shown already. */
+      ratingHintShown: false,
+    },
     /** Non-consumable purchases: removeAds disables banner and interstitials. */
     entitlements: { removeAds: false },
     /** Processed purchase ids, so a repeated callback never pays twice. */
@@ -141,6 +149,7 @@ export class Store {
       state.settings.hintDismissed = parsed.settings.hintDismissed === true;
       state.settings.reducedMotion = parsed.settings.reducedMotion === true;
       state.settings.autoFullscreen = parsed.settings.autoFullscreen !== false;
+      state.settings.ratingHintShown = parsed.settings.ratingHintShown === true;
     }
 
     state.entitlements.removeAds = parsed.entitlements?.removeAds === true;

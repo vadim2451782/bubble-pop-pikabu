@@ -28,6 +28,9 @@ export class UI {
     /** Rewarded ad button is shown only when the platform reports it usable. */
     this.adsAvailable = false;
     this.adsBusy = false;
+    /** One-time rating nudge: the plate under the trophy and its pulse timer. */
+    this.ratingHintEl = null;
+    this.ratingPulseTimer = 0;
     this.coinsAdAvailable = false;
     this.coinsAdBusy = false;
     /** Level map: show only ten worlds unless the player expands it. */
@@ -796,6 +799,55 @@ export class UI {
    */
   setRatingAvailable(available) {
     if (this.el.btnRating) this.el.btnRating.hidden = !available;
+  }
+
+  /**
+   * One-time nudge towards the new rating: a plate under the trophy plus three
+   * pulses on the button. The plate is placed from the button rectangle, so the
+   * tail always points at the trophy whatever the screen width is.
+   */
+  showRatingHint(text = 'Проверь свой топ') {
+    this.hideRatingHint();
+    const button = this.el.btnRating;
+    if (!button || button.hidden) return false;
+
+    const hint = document.createElement('div');
+    hint.className = 'rating-hint';
+    hint.textContent = text;
+    hint.setAttribute('role', 'status');
+    document.body.appendChild(hint);
+
+    const rect = button.getBoundingClientRect();
+    const center = rect.left + rect.width / 2;
+    const width = hint.offsetWidth;
+    const left = Math.min(window.innerWidth - width - 10, Math.max(10, center - width / 2));
+    hint.style.left = `${left}px`;
+    hint.style.top = `${rect.bottom + 12}px`;
+    // The tail is clamped so it never leaves the plate on a narrow screen.
+    hint.style.setProperty('--tail-x', `${Math.min(width - 16, Math.max(16, center - left))}px`);
+    this.ratingHintEl = hint;
+
+    if (!this.store.settings.reducedMotion) {
+      button.classList.add('is-hinting');
+      this.ratingPulseTimer = setTimeout(() => button.classList.remove('is-hinting'), 2900);
+    }
+    return true;
+  }
+
+  hideRatingHint() {
+    if (this.ratingPulseTimer) {
+      clearTimeout(this.ratingPulseTimer);
+      this.ratingPulseTimer = 0;
+    }
+    if (this.el.btnRating) this.el.btnRating.classList.remove('is-hinting');
+    if (this.ratingHintEl) {
+      this.ratingHintEl.remove();
+      this.ratingHintEl = null;
+    }
+  }
+
+  get ratingHintVisible() {
+    return Boolean(this.ratingHintEl);
   }
 
   /**
