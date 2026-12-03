@@ -64,8 +64,7 @@ export class UI {
       questsBadge: $('questsBadge'),
       questDailySub: $('questDailySub'),
       questList: $('questList'),
-      ratingList: $('ratingList'),
-      ratingMe: $('ratingMe'),
+      ratingList: $('ratingList'),      ratingMe: $('ratingMe'),
       ratingNote: $('ratingNote'),
       btnRating: $('btnRating'),
       btnRatingLogin: $('btnRatingLogin'),
@@ -86,6 +85,7 @@ export class UI {
       winScore: $('winScore'),
       winCoins: $('winCoins'),
       winShots: $('winShots'),
+      btnDoubleWin: $('btnDoubleWin'),
       btnNextLevel: $('btnNextLevel'),
       loseTitle: $('loseTitle'),
       loseText: $('loseText'),
@@ -761,8 +761,23 @@ export class UI {
     });
   }
 
-  /** The very last level is cleared: a separate celebration, not the win card. */
-  showComplete({ stars, coins }) {
+  /**
+   * The "×2" button on the win card: only when the platform can play a rewarded
+   * video and only before the player has already doubled this level.
+   */
+  setDoubleWinVisible(visible) {
+    if (!this.el.btnDoubleWin) return;
+    this.el.btnDoubleWin.hidden = !visible;
+    this.el.btnDoubleWin.disabled = false;
+  }
+
+  /** Shows the doubled reward on the win card and updates the wallet. */
+  setDoubledWin(coins) {
+    if (this.el.winCoins) this.el.winCoins.textContent = `+${coins}`;
+    if (this.el.btnDoubleWin) this.el.btnDoubleWin.hidden = true;
+  }
+
+  /** The very last level is cleared: a separate celebration, not the win card. */  showComplete({ stars, coins }) {
     this.renderMenu();
     this.renderLevels();
     this.el.completeStars.textContent = `${stars}`;
@@ -772,8 +787,7 @@ export class UI {
 
   showLose({ game, reason, coins = 0 }) {
     this.syncHud(game);
-    const overflow = reason === 'overflow';
-    this.el.loseTitle.textContent = overflow ? 'Поле переполнено' : 'Ходы закончились';
+    const overflow = reason === 'overflow';    this.el.loseTitle.textContent = overflow ? 'Поле переполнено' : 'Ходы закончились';
     this.el.loseText.textContent = overflow
       ? 'Шарики коснулись нижней границы. Попробуйте другой маршрут — или возьмите бустер.'
       : 'Шарики остались на поле. Попробуйте ещё раз — или возьмите бустер.';

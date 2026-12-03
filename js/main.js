@@ -154,6 +154,9 @@ let demoBannerEl = null;
 let shareMenu = null;
 /** Last known leaderboard numbers, so the screen opens without a flash of zeros. */
 const ratingCache = { rows: [], rank: null, total: 0 };
+/** Reward of the level just won, and whether the player already doubled it. */
+let winReward = 0;
+let winDoubled = false;
 
 function setDemoAdStrip(visible, reserve = true) {
   if (!DEMO_ADS) return;
@@ -475,6 +478,10 @@ function finishWin() {
     hint: starHint(game),
   });
   ads.maybeInterstitial();
+  winReward = paid;
+  winDoubled = false;
+  // The rewarded "×2" is opt-in and appears only where the platform can play it.
+  ui.setDoubleWinVisible(ads.rewardedSupported && paid > 0);
   for (let i = 0; i < stars; i += 1) {
     setTimeout(() => audio.play('star'), 420 + i * 240);
   }
@@ -738,6 +745,41 @@ async function continueWithAd() {
   ui.syncHud(game);
   refreshAim();
   ui.toast(`+${LOSE_CONTINUE_SHOTS} шаров`);
+}
+
+/**
+ * "×2 монеты" on the win card: one rewarded view pays the level reward again.
+ * Opt-in only — the button appears when the platform can actually play an ad.
+ */
+async function doubleWinReward() {
+  if (winDoubled || winReward <= 0 || !ads.rewardedSupported) return;
+  const button = ui.el.btnDoubleWin;
+  if (button) button.disabled = true;
+
+  const canShow = await ads.canShowRewarded();
+  if (!canShow) {
+    ui.setDoubleWinVisible(false);
+    ui.toast('Реклама сейчас недоступна');
+    return;
+  }
+
+  audio.pauseAll();
+  const result = await ads.showRewarded();
+  audio.resumeAll();
+
+  if (!result.reward) {
+    if (button) button.disabled = false;
+    ui.toast('Реклама не досмотрена — награда не начислена', 2600);
+    return;
+  }
+
+  winDoubled = true;
+  const total = winReward;
+  store.addCoins(total);
+  ui.setCoins(store.coins);
+  ui.setDoubledWin(total * 2);
+  audio.play('buy');
+  ui.toast(`+${total} монет`);
 }
 
 /** "+5 шаров" after a loss, paid with coins (no ad needed). */
@@ -1865,6 +1907,9 @@ function onAction(action, data = {}) {
     case 'rating':
       markRatingHintSeen();
       openRating();
+      break;
+    case 'doubleWin':
+      doubleWinReward();
       break;
     case 'ratingBack':
       ui.showScreen('menu');
