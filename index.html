@@ -358,7 +358,7 @@
             <div><small>Монеты</small><b id="winCoins">0</b></div>
             <div><small>Ходы</small><b id="winShots">0</b></div>
           </div>
-          <button class="btn btn--gold btn--sm" data-action="doubleWin" type="button" id="btnDoubleWin" hidden>
+          <button class="btn btn--gold-outline btn--sm" data-action="doubleWin" type="button" id="btnDoubleWin" hidden>
             ×2 монеты за просмотр
           </button>
           <button class="btn btn--primary" data-action="next" type="button" id="btnNextLevel">Далее</button>
@@ -405,13 +405,13 @@
             <div><small>Монеты</small><b id="loseCoins">0</b></div>
             <div><small>Осталось</small><b id="loseLeft">0</b></div>
           </div>
-          <button class="btn btn--gold" id="btnContinueCoins" data-action="continueCoins" type="button">
-            <svg class="icon"><use href="#i-coin"></use></svg>
-            <span>Продолжить за <b id="continueCost">50</b> монет</span>
-          </button>
-          <button class="btn btn--ad" id="btnContinueAd" data-action="continueAd" type="button" hidden>
+          <button class="btn btn--ad btn--gold-outline" id="btnContinueAd" data-action="continueAd" type="button" hidden>
             <svg class="icon"><use href="#i-play"></use></svg>
             <span>+5 шаров за рекламу</span>
+          </button>
+          <button class="btn btn--ghost" id="btnContinueCoins" data-action="continueCoins" type="button">
+            <svg class="icon"><use href="#i-coin"></use></svg>
+            <span>Продолжить за <b id="continueCost">50</b> монет</span>
           </button>
           <button class="btn btn--primary" data-action="retry" type="button">Ещё раз</button>
           <div class="modal-row">

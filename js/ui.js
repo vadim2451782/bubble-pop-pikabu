@@ -662,6 +662,11 @@ export class UI {
     if (!this.el.btnContinueAd) return;
     this.el.btnContinueAd.hidden = !visible;
     this.el.btnContinueAd.disabled = false;
+    // Without an ad to offer, the coin option becomes the primary action.
+    if (this.el.btnContinueCoins) {
+      this.el.btnContinueCoins.classList.toggle('btn--gold', !visible);
+      this.el.btnContinueCoins.classList.toggle('btn--ghost', visible);
+    }
   }
 
   setAdsBusy(value) {
@@ -891,7 +896,9 @@ export class UI {
       this.el.ratingNote.textContent = !available
         ? 'Рейтинг работает в сборке на Пикабу Играх.'
         : authorized
-          ? 'Сумма очков за все пройденные уровни.'
+          ? rank
+            ? 'Сумма очков за все пройденные уровни.'
+            : 'Пройдите уровень — и вы попадёте в таблицу.'
           : 'Войдите в Пикабу, чтобы ваше имя появилось в рейтинге.';
     }
 

@@ -3338,3 +3338,25 @@ body.reduce-motion .rating-hint {
     animation: none;
   }
 }
+
+/* Rewarded continue on the lose card is the primary action: it is free for the
+   player and it is the placement that actually pays. */
+
+.btn--ad.btn--gold-outline {
+  border-color: rgba(255, 205, 88, 0.75);
+  color: #ffe6a3;
+}
+
+/* The "×2" on the win card is an offer, not the main road: outline instead of a
+   second solid gold button, so "Далее" stays the obvious next step. */
+
+.btn--gold-outline {
+  border: 1px solid rgba(255, 205, 88, 0.6);
+  background: rgba(8, 26, 70, 0.55);
+  color: #ffd777;
+  box-shadow: 0 6px 16px rgba(2, 8, 28, 0.35);
+}
+
+.btn--gold-outline:active {
+  transform: scale(0.98);
+}
